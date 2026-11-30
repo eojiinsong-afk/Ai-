@@ -647,7 +647,7 @@ const DB = (() => {
 })();
 const savePhoto = p => (p.demo ? null : DB.put('photos', p.id, p));
 const saveSite = s => (s.demo ? null : DB.put('sites', s.id, s));
-const saveSettings = () => DB.put('settings', 'main', { elements: S.elements, defs: S.defs, siteId: S.siteId, lessons: S.lessons || [], defsPrev: S.defsPrev || null, autoSort: !!S.autoSort, autoTax: S.autoTax !== false, autoEls: S.autoEls || [], webSearch: S.webSearch !== false });
+const saveSettings = () => DB.put('settings', 'main', { elements: S.elements, defs: S.defs, siteId: S.siteId, lessons: S.lessons || [], defsPrev: S.defsPrev || null, autoSort: S.autoSort !== false, autoSplit: S.autoSplit !== false, autoTax: S.autoTax !== false, autoEls: S.autoEls || [], webSearch: S.webSearch !== false });
 // ─────────── 인터넷 검색으로 확인: 건물 정보는 답사마다 한 번, 애매한 사진만 다시 ───────────
 // 웹 검색은 글로만 찾는다(사진으로 찾기는 안 됨). 그래서 답사 건물을 검색해 무엇이 특징인지 알아 두고, 그 맥락으로 사진의 초점을 판단한다.
 const searchOn = () => !ON_ARTIFACT && CK.key() && S.webSearch !== false && !CK.noSearch;
@@ -669,6 +669,7 @@ ${bld ? `지도에서 고른 건물: ${bld.addr || ''} ${bld.use || ''} ${bld.fl
 {"building":"이름 또는 빈 문자열","summary":"200자 이내","features":["특징 요소 짧게",...],"focus":["사진 초점이 되기 쉬운 지점",...]} JSON만 답하세요.`, { images: sample.slice(0, 4).map(p => p.ai || p.thumb), maxUses: 4 });
     site.research = { key: site.address || site.name, at: new Date().toISOString(), building: String(data?.building || '').slice(0, 60), summary: String(data?.summary || '').slice(0, 300),
       features: (data?.features || []).map(String).slice(0, 12), focus: (data?.focus || []).map(String).slice(0, 8), sources };
+    if (site.research.building && site.nameAuto !== false && (site.nameAuto || /^\d+\/\d+ 답사/.test(site.name || ''))) { site.name = site.research.building; site.nameAuto = true; renderSiteBar(); }
     saveSite(site); renderSiteCard();
     return site.research;
   } catch (e) { noteAiErr(e); if (e?.code === 'no_search') CK.noSearch = true; console.warn('건물 검색 실패', e); return null; }
@@ -1602,8 +1603,10 @@ async function ingest(files, demoList) {
       };
       await Promise.all([worker(), worker()]);
     }
-    refreshSite(site); saveSite(site); renderSiteBar(); renderSiteCard();
+    const split = !demoList && S.autoSplit !== false ? splitIntoSites(added, site) : 0;
+    refreshSite(site); saveSite(site); renderSiteBar(); renderSiteCard(); if (!demoList) autoPlace(site);
     const msg = [`+${added.length}장`];
+    if (split) { msg.push(`새 답사 ${split}곳 · 시간·장소로 나눔`); clearItems(); }
     if (bigger) msg.push(`${bigger}장 ${MAX_W}px로 축소 · −${(saved / 1048576).toFixed(1)}MB`);
     if (failed) msg.push(`실패 ${failed}장`);
     if (!demoList && added.length && !added.some(p => p.gps)) msg.push('위치 정보 없음');
@@ -1612,9 +1615,69 @@ async function ingest(files, demoList) {
     S.busy = false; updateButtons();
     const pend = sitePhotos().filter(p => p.pending).length;
     setCore(pend, '분류 대기', null);
+    if (!planetsEl.querySelector('.bubble') && !items.size) renderPlanets();
     // 자동 분류: 더 올리는 사진이 없으면 잠시 뒤 시작
-    if (S.autoSort && pend && !demoList) { clearTimeout(ingest.t); ingest.t = setTimeout(() => { if (!S.busy && $('lb').hidden) sortNow(); }, 3000); }
+    const anyPend = [...S.photos.values()].some(p => p.pending && !p.demo);
+    if (S.autoSort !== false && anyPend && !demoList) autoSortSoon();
   }
+}
+// 한 번에 여러 곳 사진을 올려도 시간·장소로 나눠 답사를 따로 만든다 (새 답사 버튼 없이)
+const kmBetween = (a, b) => { const R = 6371, d1 = (b[1] - a[1]) * D2R, d2 = (b[0] - a[0]) * D2R, x = Math.sin(d1 / 2) ** 2 + Math.cos(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.sin(d2 / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+const hoursBetween = (a, b) => Math.abs(new Date(a) - new Date(b)) / 36e5;
+function splitIntoSites(added, cur) {
+  if (!added.length) return 0;
+  const L = [...added].sort((a, b) => a.takenAt.localeCompare(b.takenAt)), groups = [];
+  for (const p of L) {
+    const g = groups.at(-1), last = g?.items.at(-1);
+    const far = g && p.gps && g.center && kmBetween(p.gps, g.center) > .8;
+    const late = g && last && hoursBetween(p.takenAt, last.takenAt) > 3;
+    if (!g || far || late) groups.push({ items: [p], center: p.gps || null });
+    else { g.items.push(p); if (p.gps) { const gs = g.items.filter(q => q.gps); g.center = [gs.reduce((a, q) => a + q.gps[0], 0) / gs.length, gs.reduce((a, q) => a + q.gps[1], 0) / gs.length]; } }
+  }
+  const curOld = [...S.photos.values()].filter(p => p.siteId === cur.id && !added.includes(p));
+  const fits = (site, g, old) => {
+    if (!old.length) return true;
+    const c = site.center || site.addrCenter; const near = !g.center || !c || kmBetween(g.center, c) <= .8;
+    const soon = !site.end || hoursBetween(g.items[0].takenAt, site.end) <= 12 || hoursBetween(g.items.at(-1).takenAt, site.start) <= 12;
+    return near && soon;
+  };
+  let made = 0, best = null;
+  groups.forEach((g, i) => {
+    let target = null;
+    if (fits(cur, g, curOld) && (curOld.length || !groups.slice(0, i).some(h => h.site === cur))) target = cur;
+    // 앞 묶음과 같은 건물 근처면 같은 답사 (오전·오후로 나눠 찍은 경우)
+    if (!target) { const prev = groups.slice(0, i).find(h => h.center && g.center && kmBetween(h.center, g.center) <= .8 && hoursBetween(h.items.at(-1).takenAt, g.items[0].takenAt) <= 12); if (prev) target = prev.site; }
+    if (!target) target = [...S.sites.values()].find(st => !st.demo && st.id !== cur.id && st.count && fits(st, g, [1]) && (g.center && (st.center || st.addrCenter)));
+    if (!target) { target = { id: uid(), name: '', createdAt: new Date().toISOString() }; S.sites.set(target.id, target); made++; }
+    g.site = target;
+    for (const p of g.items) { p.siteId = target.id; savePhoto(p); }
+    refreshSite(target); saveSite(target); autoPlace(target);
+    if (!best || g.items.length > best.items.length) best = g;
+  });
+  if (best && best.site.id !== S.siteId) { S.siteId = best.site.id; saveSettings(); }
+  return made;
+}
+// ---------- 답사 이름·주소 자동: GPS → 주소(브이월드, 없으면 동 목록) ----------
+async function autoPlace(site) {
+  if (!site || site.demo || site.address || !site.center) return;
+  const [lon, lat] = site.center; let addr = '', dong = '';
+  if (!ON_ARTIFACT && VW.key()) {
+    try {
+      const r = await vwGet(`https://api.vworld.kr/req/address?service=address&request=getAddress&version=2.0&crs=epsg:4326&point=${lon},${lat}&format=json&type=both&zipcode=false&simple=false&key=${encodeURIComponent(VW.key())}`);
+      const it = r?.response?.result?.find(x => x.type === 'parcel') || r?.response?.result?.[0];
+      if (it) { addr = it.text || ''; dong = it.structure?.level4L || it.structure?.level4A || ''; }
+    } catch (e) { console.warn('주소 찾기', e); }
+  }
+  if (!addr) {
+    const places = await (placesP = placesP || fetch('data/places.json').then(r => (r.ok ? r.json() : [])).catch(() => []));
+    const [X, Y] = TM.fwd(lon, lat); let best = null;
+    for (const pl of places) { const d = Math.hypot(pl[3] - X, pl[4] - Y); if (!best || d < best.d) best = { pl, d }; }
+    if (best && best.d < 3000) { addr = best.pl[0]; dong = addr.split(' ').at(-1); }
+  }
+  if (!addr) return;
+  site.address = addr; site.addrAuto = true;
+  if (site.nameAuto !== false && /^\d+\/\d+ 답사/.test(site.name || '')) { site.name = `${dong || addr.split(' ').at(-1)} 답사`; site.nameAuto = true; }
+  saveSite(site); renderSiteBar(); renderSiteCard();
 }
 // 「분류」: 쌓아 둔 사진을 Claude가 보고 요소별 버블로 보낸다
 async function sortNow() {
@@ -1657,7 +1720,23 @@ async function sortNow() {
     if (sitePhotos().some(p => !p.element)) openAsk();
   } finally { S.busy = false; updateButtons(); }
 }
-$('sortBtn').addEventListener('click', sortNow);
+$('sortBtn').addEventListener('click', () => sortAllPending());
+// 자동 분류는 지도·앨범·정리·사진 보기가 열려 있으면 닫힐 때까지 기다린다
+function autoSortSoon(ms = 3000) {
+  clearTimeout(ingest.t);
+  ingest.t = setTimeout(() => {
+    const blocked = S.busy || M3.on || !$('lb').hidden || ['album', 'report', 'search', 'elSheet'].some(id => !$(id).hidden) || !$('map').hidden;
+    if (blocked) return autoSortSoon(2000);
+    if ([...S.photos.values()].some(p => p.pending && !p.demo)) sortAllPending();
+  }, ms);
+}
+// 나눠진 답사마다 차례로 분류하고, 사진이 가장 많은 답사로 돌아온 화면을 남긴다
+async function sortAllPending() {
+  const back = S.siteId, ids = [...new Set([...S.photos.values()].filter(p => p.pending && !p.demo).map(p => p.siteId))];
+  if (!ids.length) return sortNow();
+  for (const id of [...ids.filter(i => i !== back), ...ids.filter(i => i === back)]) { S.siteId = id; clearItems(); renderPlanets(); await sortNow(); }
+  if (S.sites.has(back) && S.siteId !== back) { S.siteId = back; saveSettings(); clearItems(); renderPlanets(); }
+}
 // 남아 있는 미분류(예전에 Claude 없이 올린 사진 등)를 다시 맡긴다
 $('noneBtn').addEventListener('click', async () => {
   if (S.busy) return;
@@ -1797,7 +1876,7 @@ function renderSiteCard() {
   const rs = s.research; $('scRes').hidden = !rs?.summary;
   if (rs?.summary) $('scRes').innerHTML = `<b>${esc(rs.building || '검색 정보')}</b> ${esc(rs.summary.slice(0, 90))}${rs.summary.length > 90 ? '…' : ''}${rs.sources?.[0] ? ` <a href="${esc(rs.sources[0].url)}" target="_blank" rel="noopener">출처</a>` : ''}`;
 }
-$('scName').addEventListener('change', e => { const s = S.sites.get(S.siteId), v = e.target.value.trim(); if (s && v) { s.name = v; saveSite(s); renderSiteBar(); } });
+$('scName').addEventListener('change', e => { const s = S.sites.get(S.siteId), v = e.target.value.trim(); if (s && v) { s.name = v; s.nameAuto = false; saveSite(s); renderSiteBar(); } });
 $('scFrom').addEventListener('change', e => { const s = S.sites.get(S.siteId); if (s) { s.dateFrom = e.target.value || null; if (s.dateTo && s.dateFrom && s.dateTo < s.dateFrom) { s.dateTo = s.dateFrom; $('scTo').value = s.dateTo; } saveSite(s); } });
 $('scTo').addEventListener('change', e => { const s = S.sites.get(S.siteId); if (s) { s.dateTo = e.target.value || null; saveSite(s); } });
 $('scAddr').addEventListener('change', async e => {
@@ -1856,7 +1935,8 @@ function renderLearn() {
     ${web ? `<label class="sw"><input type="checkbox" data-lr="web" ${S.webSearch !== false ? 'checked' : ''}> 분류할 때 인터넷 검색으로 확인 (답사 건물 정보 · 애매한 사진)${CK.noSearch ? ' · 이 계정에서 웹 검색 안 됨' : ''}</label>
     <p>검색은 답사마다 건물 1번, 애매한 사진 4장마다 1번 · 검색 요금과 검색 결과 분량만큼 비용 추가 · 콘솔에서 웹 검색이 허용돼 있어야 함</p>` : ''}
     <label class="sw"><input type="checkbox" data-lr="tax" ${S.autoTax !== false ? 'checked' : ''}> 요소를 Claude가 사진을 보고 스스로 만들기</label>
-    <label class="sw"><input type="checkbox" data-lr="auto" ${S.autoSort ? 'checked' : ''}> 사진을 올리면 3초 뒤 자동 분류</label>
+    <label class="sw"><input type="checkbox" data-lr="auto" ${S.autoSort !== false ? 'checked' : ''}> 사진을 올리면 3초 뒤 자동 분류</label>
+    <label class="sw"><input type="checkbox" data-lr="split" ${S.autoSplit !== false ? 'checked' : ''}> 여러 곳 사진을 한 번에 올리면 시간·장소로 답사 나누기 (3시간·800m)</label>
     <div class="row"><span>전체 사진을 다시 보고 요소를 새로 짜기 (직접 고른 분류는 유지)</span><button class="btn small" type="button" data-lr="rebuild">다시 짜기</button></div>`;
 }
 $('learnBox').addEventListener('click', async e => {
@@ -1897,6 +1977,7 @@ $('learnBox').addEventListener('click', async e => {
 });
 $('learnBox').addEventListener('change', e => {
   if (e.target.dataset.lr === 'auto') { S.autoSort = e.target.checked; saveSettings(); }
+  if (e.target.dataset.lr === 'split') { S.autoSplit = e.target.checked; saveSettings(); }
   if (e.target.dataset.lr === 'tax') { S.autoTax = e.target.checked; saveSettings(); }
   if (e.target.dataset.lr === 'web') { S.webSearch = e.target.checked; CK.noSearch = false; saveSettings(); }
 });
@@ -2202,7 +2283,12 @@ async function openMap(fromOv) {
   $('skinBtn').hidden = false; $('skinBtn').classList.toggle('primary', skinsOn);
   $('veil').classList.remove('on');
   status(null);
+  // GPS가 있는 사진은 열자마자 자리를 잡아 둔다 (클릭 없이)
+  let autoG = 0; for (const p of sitePhotos()) if (!p.shot && p.gps) { useGps(p); savePhoto(p); autoG++; }
+  if (autoG) drawShots();
   $('strip').hidden = false; renderStrip();
+  const firstFree = sitePhotos().find(p => !p.shot); if (firstFree && blds?.length) selectPhoto(firstFree.id, true);
+  if (autoG) setTimeout(() => hint(`GPS로 ${autoG}장 자동 배치`, 3000), 3200);
   if (!blds) hint(`건물 데이터 없음 · ${loadErr}`, 6000);
   else if (!blds.length) hint(ON_ARTIFACT ? '이 지역 건물 데이터 없음 · 웹 버전은 전국 가능' : `건물 0동 · ${vwInfo}`, 8000);
   else hint(`건물 ${blds.length.toLocaleString()}동`, 3000);
@@ -2250,8 +2336,29 @@ function initGL() {
   M3.gl = r;
   const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; r.setSize(w, h, false); for (const c of [M3.gcam, M3.cam]) if (c) { c.aspect = w / h; c.updateProjectionMatrix(); } };
   M3.fit = fit; addEventListener('resize', () => M3.on && fit());
-  canvas.addEventListener('pointerdown', e => { M3.down = [e.clientX, e.clientY]; });
-  canvas.addEventListener('pointerup', e => { if (M3.down && Math.hypot(e.clientX - M3.down[0], e.clientY - M3.down[1]) < 6) onPick(e); M3.down = null; });
+  canvas.addEventListener('pointerdown', e => {
+    M3.down = [e.clientX, e.clientY];
+    // 위치 고르기 중: 누른 자리 = 촬영 위치, 끌어서 놓는 쪽 = 바라본 방향 (한 번에)
+    if (M3.mode === 'pos' && M3.view === 'site' && M3.cam) {
+      const rc0 = ray(); rc0.setFromCamera(ndc(e), M3.cam); const hb0 = M3.mesh && rc0.intersectObject(M3.mesh)[0];
+      const g = hb0 ? [hb0.point.x, hb0.point.z] : groundAt(e);
+      if (g) { M3.drag = { g }; if (M3.ctl) M3.ctl.enabled = false; }
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!M3.drag || !M3.down || Math.hypot(e.clientX - M3.down[0], e.clientY - M3.down[1]) < 12) return;
+    const g = groundAt(e); if (!g) return; const [x, z] = M3.drag.g;
+    const hdg = (Math.atan2(g[0] - x, -(g[1] - z)) / D2R + 360) % 360; M3.drag.h = hdg;
+    M3.preview.clear();
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 1, 20), new THREE.MeshBasicMaterial({ color: '#0A84FF' })); d.position.set(x, .5, z); M3.preview.add(d);
+    const f = fanMesh(hdg, '#0A84FF', .4, 40); f.position.x = x; f.position.z = z; M3.preview.add(f);
+    const t = targetBuilding(x, z, hdg); highlightBuilding(t?.i ?? null);
+  });
+  canvas.addEventListener('pointerup', e => {
+    const dr = M3.drag; M3.drag = null; if (M3.ctl) M3.ctl.enabled = true;
+    if (dr && dr.h != null && M3.down && Math.hypot(e.clientX - M3.down[0], e.clientY - M3.down[1]) >= 12) { M3.down = null; commitShot(dr.g, Math.round(dr.h)); return; }
+    if (M3.down && Math.hypot(e.clientX - M3.down[0], e.clientY - M3.down[1]) < 6) onPick(e); M3.down = null;
+  });
   canvas.addEventListener('pointermove', onMove);
 }
 
@@ -2654,7 +2761,7 @@ function selectPhoto(id, place) {
   M3.hlFloor = p.shot?.inside ? p.shot.floor ?? null : null;
   M3.preview.clear(); drawShots(); renderStrip(); renderMinfo();
   highlightBuilding(p.shot?.target?.i ?? null);
-  if (M3.mode === 'pos') hint('촬영 위치 클릭');
+  if (M3.mode === 'pos') hint('촬영 위치를 누른 채 바라본 쪽으로 끌기 · 건물 위는 실내');
   else hint(null);
   const xz = shotPos(p); if (xz && M3.ctl) { M3.ctl.target.set(xz[0], 0, xz[1]); }
 }
@@ -2680,19 +2787,8 @@ function onPick(e) {
     hint('방향 클릭');
     return;
   }
-  if (M3.mode === 'dir') {
-    const p = S.photos.get(M3.sel); const [x, z] = M3.pending; const hdg = Math.round(M3.pendingH ?? 0);
-    const [X, Y] = toWorld(x, z), [lon, lat] = TM.inv(X, Y);
-    const ins = insideOf(x, z), t = ins != null ? { i: ins, b: M3.blds[ins], d: 0 } : targetBuilding(x, z, hdg);
-    p.shot = { x: +X.toFixed(2), y: +Y.toFixed(2), lon: +lon.toFixed(7), lat: +lat.toFixed(7), heading: hdg, by: 'user', at: new Date().toISOString(),
-      inside: ins != null, target: tgtInfo(t) };
-    if (ins != null) { const fl = floorsOf(M3.blds[ins]); p.shot.floor = fl.includes(M3.lastFloor) ? M3.lastFloor : 1; }
-    savePhoto(p); M3.mode = null; M3.preview.clear();
-    hint(ins != null ? `실내 ${floorLabel(p.shot.floor)} · 층 바꾸기는 오른쪽` : t ? `${t.b.addr || ''} ${t.b.use || ''}`.trim() : '저장됨', 3000);
-    const next = sitePhotos().find(q => !q.shot && q.id !== p.id);
-    drawShots(); renderStrip(); renderMinfo();
-    return;
-  }
+  if (M3.mode === 'dir') { commitShot(M3.pending, Math.round(M3.pendingH ?? 0)); return; }
+
   // 고르는 중이 아니면: 사진 표시를 누르면 그 사진, 건물을 누르면 건물 정보
   const rc = ray(); rc.setFromCamera(ndc(e), M3.cam);
   const hs = rc.intersectObjects(M3.shots.children, true).find(h => h.object.userData.photo);
@@ -2743,6 +2839,18 @@ function groupHTML(L) {
   const order = [...S.elements, OTHER, NONE, ...[...by.keys()].filter(k => !S.elements.includes(k) && k !== OTHER && k !== NONE)];
   return order.filter(k => by.get(k)).map(k => `<div class="mgrp" style="--c:${colorOf(k)[0]}"><h5><i></i>${esc(k)}<span>${by.get(k).length}</span></h5>
     <div class="mgrid">${by.get(k).map(p => `<button type="button" data-mph="${p.id}"><img alt="" src="${thumbUrl(p)}"></button>`).join('')}</div></div>`).join('');
+}
+// 자리·방향 저장 → 다음 사진으로 바로 (스트립을 다시 누르지 않게)
+function commitShot([x, z], hdg) {
+  const p = S.photos.get(M3.sel); if (!p) return;
+  const [X, Y] = toWorld(x, z), [lon, lat] = TM.inv(X, Y);
+  const ins = insideOf(x, z), t = ins != null ? { i: ins, b: M3.blds[ins], d: 0 } : targetBuilding(x, z, hdg);
+  p.shot = { x: +X.toFixed(2), y: +Y.toFixed(2), lon: +lon.toFixed(7), lat: +lat.toFixed(7), heading: hdg, by: 'user', at: new Date().toISOString(), inside: ins != null, target: tgtInfo(t) };
+  if (ins != null) { const fl = floorsOf(M3.blds[ins]); p.shot.floor = fl.includes(M3.lastFloor) ? M3.lastFloor : 1; }
+  savePhoto(p); M3.mode = null; M3.preview.clear();
+  const next = sitePhotos().find(q => !q.shot && q.id !== p.id);
+  if (next && ins == null) { selectPhoto(next.id, true); hint(`${t ? (t.b.addr || '') + ' · ' : ''}다음 사진 · 누른 채 끌어 방향`, 2500); }
+  else { drawShots(); renderStrip(); renderMinfo(); hint(ins != null ? `실내 ${floorLabel(p.shot.floor)} · 층 바꾸기는 오른쪽${next ? ' · 다음 사진은 아래에서' : ''}` : t ? `${t.b.addr || ''} ${t.b.use || ''}`.trim() : '저장됨', 3000); }
 }
 // 찍은 자리에서 바라본 방향으로 150m 안에서 처음 만나는 건물
 function targetBuilding(x, z, hdg) {
@@ -3239,7 +3347,7 @@ $('sDesc').addEventListener('click', async () => {
 const RP = { sel: new Set(), mode: 'element', pages: [] };
 function openReport() {
   if (S.busy) return;
-  if (!RP.sel.size && S.siteId) RP.sel.add(S.siteId);
+  if (!RP.sel.size) for (const st of S.sites.values()) if (st.count && !st.demo) RP.sel.add(st.id);
   const sites = [...S.sites.values()].filter(s => s.count && (!s.demo || s.id === S.siteId)).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   $('rpList').innerHTML = sites.map(s => `<label class="rprow"><input type="checkbox" value="${s.id}" ${RP.sel.has(s.id) ? 'checked' : ''}><span><b>${esc(s.name)}</b><i>${esc(siteDates(s))}${s.address ? ` · ${esc(s.address)}` : ''} · ${s.count}장</i></span></label>`).join('');
   for (const r of document.querySelectorAll('[name=rpMode]')) r.checked = r.value === RP.mode;
@@ -3416,7 +3524,7 @@ addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout((
   if (st?.defs) S.defs = { ...DEFAULT_DEFS, ...st.defs };
   if (Array.isArray(st?.lessons)) S.lessons = st.lessons;
   if (st?.defsPrev) S.defsPrev = st.defsPrev;
-  S.autoSort = !!st?.autoSort;
+  S.autoSort = st?.autoSort !== false; S.autoSplit = st?.autoSplit !== false;
   S.autoTax = st?.autoTax !== false; S.autoEls = st?.autoEls || []; S.webSearch = st?.webSearch !== false;
   for (const p of (await DB.all('photos')) || []) S.photos.set(p.id, p);
   for (const s of (await DB.all('sites')) || []) S.sites.set(s.id, s);
