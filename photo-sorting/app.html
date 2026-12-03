@@ -2455,7 +2455,7 @@ async function flyGlobe([lon, lat]) {
   status(null);
   // 전체 지도에서 들어오면 지금 보이는 자리에서, 아니면 멀리서 돌며
   const from = gs.view && M3.ov ? gs.view : { lon: lon - 110, lat: lat + 18, d: 3.6, look: new THREE.Vector3() };
-  await globeFly(gs, from, { lon, lat, d: 1.035, look: pin }, reduceMotion ? 1 : M3.ov ? 2200 : 4600, now => dot.scale.setScalar(1 + .5 * Math.sin(now / 160)));
+  await globeFly(gs, from, { lon, lat, d: 1.035, look: pin }, reduceMotion ? 1 : M3.ov ? 2200 : 4600, now => dot.scale.setScalar((1 + .5 * Math.sin(now / 160)) * Math.min(1, Math.max(.08, (gs.view.d - 1) / .4))));  // 가까워질수록 점을 줄여 화면을 덮지 않게
 }
 
 // ─────────── 바닥 지도: 도로·물길·지형 (웹 버전, 타일 이미지를 땅에 깐다) ───────────
