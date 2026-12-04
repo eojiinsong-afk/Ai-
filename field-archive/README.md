@@ -9,17 +9,24 @@
 
 ## 처음 설치 (맥, 한 번만)
 
+맥에 새로 설치하는 프로그램은 **Node.js 하나뿐**입니다.
+나머지 부품(사진 변환 엔진 등)은 모두 이 `field-archive/` 폴더 안의 `node_modules/` 에만 들어가고,
+맥의 다른 곳에는 아무것도 설치하지 않습니다.
+(Ollama 는 이미 쓰고 계신 것을 그대로 사용합니다. 사진 HEIC 변환에 쓰는 `sips` 는 맥에 원래 들어 있는 도구입니다.)
+
 1. **Node 설치:** https://nodejs.org 에서 **LTS** 버튼을 눌러 받은 설치 파일(.pkg)을 실행합니다.
    설치 후 터미널을 새로 열고 `node -v` 를 입력했을 때 `v22` 이상이 나오면 됩니다.
-2. **Ollama 준비:** Ollama 앱을 실행해 두고, 모델이 없다면 `ollama pull qwen3-vl:2b` 를 실행합니다.
-3. **이 폴더에서 부품 설치:**
+2. **코드 받기:** GitHub 저장소 페이지에서 브랜치를 고른 뒤 **Code → Download ZIP** 으로 받아 압축을 풉니다.
+   (`git clone` 을 쓰면 맥이 개발자 도구 설치를 요구할 수 있으니, 추가 설치를 피하려면 ZIP 이 간단합니다.)
+3. **Ollama 준비:** Ollama 앱을 실행해 두고, 모델이 없다면 `ollama pull qwen3-vl:2b` 를 실행합니다.
+4. **이 폴더에서 부품 설치:**
 
    ```bash
    cd field-archive
    npm install
    ```
 
-4. **설정표 만들기 (선택):** 기본값 그대로 쓴다면 건너뛰어도 됩니다.
+5. **설정표 만들기 (선택):** 기본값 그대로 쓴다면 건너뛰어도 됩니다.
 
    ```bash
    cp .env.example .env
@@ -67,3 +74,88 @@ src/server/vocab/vocabulary.ts  단어장 관리 (같은 말 모으기, 태그 �
 scripts/doctor.ts            npm run doctor
 tests/unit/                  자동 시험
 ```
+
+---
+
+## 깨끗하게 삭제하는 방법 (맥)
+
+> ⚠️ **먼저 백업:** 지운 파일은 되살릴 수 없습니다. 사진과 기록을 남기고 싶다면
+> `field-archive/data/` 폴더를 외장 디스크나 다른 위치에 먼저 복사해 두세요.
+
+아래 순서대로, 필요한 단계만 하면 됩니다.
+
+### 1. 프로젝트 폴더 (이 프로그램 전체)
+
+프로젝트 폴더(`Ai-` 또는 내려받은 ZIP 을 푼 폴더)를 Finder 에서 **휴지통으로 옮기고 휴지통을 비우면** 끝납니다.
+사진·데이터베이스·어휘 사전(`data/`)과 부품(`node_modules/`)이 모두 이 폴더 안에만 있으므로,
+이것만으로 이 프로그램이 맥에 남긴 것은 사라집니다.
+
+### 2. Node.js (다른 곳에 쓰지 않는다면)
+
+nodejs.org 설치 파일에는 별도 제거 프로그램이 없어서 터미널로 지웁니다. 맥 로그인 암호를 물어봅니다.
+먼저 설치 기록 이름을 확인합니다 (보통 `org.nodejs.node.pkg` 가 나옵니다).
+
+```bash
+pkgutil --pkgs | grep -i node
+```
+
+Node 본체와 부속 파일을 지웁니다.
+
+```bash
+sudo rm -rf /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/lib/node_modules /usr/local/include/node /usr/local/share/doc/node /usr/local/share/man/man1/node.1
+```
+
+npm 이 내 계정에 남긴 임시 보관함을 지웁니다.
+
+```bash
+rm -rf ~/.npm ~/.node_repl_history
+```
+
+설치 기록을 지웁니다 (첫 명령에서 나온 이름을 그대로 넣으세요).
+
+```bash
+sudo pkgutil --forget org.nodejs.node.pkg
+```
+
+터미널을 새로 열고 `node -v` 를 입력했을 때 `command not found` 가 나오면 삭제 완료입니다.
+
+### 3. Ollama 모델 (이 프로젝트용 모델만)
+
+Ollama 는 이 프로젝트 이전부터 쓰던 프로그램이므로, 이 프로젝트 때문에 받은 **모델만** 지우는 것을 권합니다.
+모델 하나당 약 2GB 를 돌려받습니다.
+
+```bash
+ollama rm qwen3-vl:2b qwen3-vl:2b-instruct
+```
+
+### 4. Ollama 자체 (더 이상 쓰지 않는다면)
+
+메뉴 막대의 Ollama 아이콘에서 **Quit Ollama** 로 끈 뒤, 응용 프로그램 폴더의 **Ollama** 를 휴지통으로 옮깁니다.
+그다음 받은 모델 전체와 설정을 지웁니다.
+
+```bash
+rm -rf ~/.ollama
+```
+
+터미널용 `ollama` 명령 연결이 남아 있다면 지웁니다 (없으면 아무 일도 일어나지 않습니다).
+
+```bash
+sudo rm -f /usr/local/bin/ollama
+```
+
+남은 앱 설정·임시 파일이 있다면 지웁니다 (없으면 아무 일도 일어나지 않습니다).
+
+```bash
+rm -rf ~/Library/Application\ Support/Ollama ~/Library/Caches/com.electron.ollama ~/Library/Saved\ Application\ State/com.electron.ollama.savedState
+```
+
+### 5. 그 밖에
+
+- 이 프로그램은 맥의 다른 위치에 설정 파일이나 자동 실행 항목을 만들지 않습니다.
+- 카카오 지도 키를 발급받았다면 카카오 개발자 사이트에서 앱을 삭제하면 됩니다.
+- 코드를 `git clone` 으로 받으면서 맥이 **개발자 도구(Command Line Tools)** 를 설치했고 다른 곳에 쓰지 않는다면,
+  아래 명령으로 지울 수 있습니다.
+
+  ```bash
+  sudo rm -rf /Library/Developer/CommandLineTools
+  ```
