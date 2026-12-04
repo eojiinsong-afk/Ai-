@@ -13,7 +13,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "photo:check": "tsx scripts/photo-check.ts",
-    "ai:try": "tsx scripts/ai-try.ts"
+    "ai:try": "tsx scripts/ai-try.ts",
+    "eval:init": "tsx scripts/eval-init.ts",
+    "eval:ai": "tsx scripts/eval-ai.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {

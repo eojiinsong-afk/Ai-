@@ -3,9 +3,22 @@
 건축 답사와 전시 관람 사진을 '책' 단위로 모으고, 건축·전시 전용 단어로 자동 분류·검색하며,
 고른 사진을 카탈로그 PDF로 내보내는 개인 아카이브 도구입니다. 맥에서 내 컴퓨터만으로 돌아갑니다.
 
-> 지금은 **0단계(뼈대), 1-1단계(어휘 사전), 1-2단계(사진 처리), 1-3단계(데이터베이스·검색), 1-4단계(AI 연결)**까지 만들어져 있습니다. 화면은 아직 없습니다.
+> 지금은 **0단계(뼈대), 1-1단계(어휘 사전), 1-2단계(사진 처리), 1-3단계(데이터베이스·검색), 1-4단계(AI 연결), 1-5단계(정확도·속도 시험)**까지 만들어져 있습니다. 화면은 아직 없습니다.
 
 ---
+
+## 맥에서 처음 테스트하기 (순서대로)
+
+1. 아래 **처음 설치** 1~4번 (Node 설치 → ZIP 받기 → Ollama 준비 → `npm install`)
+2. 준비 상태 점검: `npm run doctor` — 모든 줄이 ✔ 인지 확인
+3. 사진 처리 확인: `npm run photo:check ~/Desktop/세로사진.HEIC` — `data/tmp/photo-check/` 의 결과 사진이 똑바로 섰는지,
+   촬영일·위치가 읽혔는지, 처리 시간이 몇 초인지
+4. AI 한 장 시험: `npm run ai:try ~/Desktop/사진.HEIC` (전시 사진이면 끝에 `--전시`)
+5. 정확도 시험
+   - `data/eval/samples/건축/`, `data/eval/samples/전시/` 에 사진 5~20장 (전시는 캡션·서문 사진 포함)
+   - `npm run eval:init` → 정답지 생성 (채우는 건 나중에 해도 됨)
+   - `npm run eval:ai` → 요약표·비교표 확인, `open data/eval/reports/latest.html` 로 사진과 함께 보기
+6. 결과 공유: 터미널의 요약표와 `latest.html` 화면을 보내 주시면 모델·설정을 함께 정합니다
 
 ## 처음 설치 (맥, 한 번만)
 
@@ -39,6 +52,8 @@
 | `npm run doctor` | 자가진단. Node, data 폴더, Ollama 연결, 모델, HEIC 변환 도구를 점검하고 문제마다 해결 방법을 알려 줍니다 |
 | `npm run photo:check ~/Desktop/IMG_1234.HEIC` | 사진 처리 확인. 촬영일·위치·회전·용량 변화·대표 색·처리 시간을 보여 주고, 변환된 사진을 `data/tmp/photo-check/` 에 저장합니다 (여러 장이나 폴더도 가능, 서재에 등록되지는 않음) |
 | `npm run ai:try ~/Desktop/IMG_1234.HEIC` | AI 분석 시험. 사진 한 장을 Ollama 로 분석해 분야·제목·태그·설명·사진 속 글자와 걸린 시간을 보여 줍니다. `--전시` (전시 지시문·1280px), `--model qwen3-vl:2b-instruct` (다른 모델), `--free-tags` (태그를 단어장으로 막지 않기) |
+| `npm run eval:init` | 정확도 시험용 정답지(`data/eval/expected.csv`)를 만들거나 새 사진 줄을 추가합니다 |
+| `npm run eval:ai` | 정확도·속도 시험. 시험 사진을 4가지 조합으로 분석해 요약표와 사진별 비교표를 보여 주고, 사진과 함께 보는 보고서를 저장합니다. `--sizes` (전시 1024px 비교 추가), `--limit 5` (앞 5장만), `--models a,b` (모델 지정) |
 | `npm test` | 자동 시험 전체 실행 |
 | `npm run typecheck` | 코드 문법·타입 검사 |
 
@@ -103,6 +118,18 @@ data/
 - 답 양식을 함께 보내, 표준 태그는 단어장 단어만 고를 수 있습니다. 답이 깨져 오면 한 번 더 묻습니다.
 - 오류는 `Ollama 미실행` · `모델 미설치` · `시간 초과` · `답 양식 오류` 로 나눠 기록합니다.
 
+## 정확도·속도 시험 (`npm run eval:ai`)
+
+- 시험 사진: `data/eval/samples/` (하위 폴더 `건축`·`전시` 로 나누면 분야가 자동으로 채워짐)
+- 정답지: `data/eval/expected.csv` — Numbers·엑셀로 열어 `분야 / 정답 태그 / 사진 속 글자 / 메모` 를 적습니다.
+  **비워 둬도 시험은 돌아가며**, 빈칸 항목은 점수에서만 빠지고 비교표는 그대로 볼 수 있습니다.
+- 기본 4조합: `qwen3-vl:2b` / `qwen3-vl:2b-instruct` × 태그를 단어장으로 막기 / 자유
+- 조합마다 예열한 뒤 한 장씩 분석하고, 다음을 표로 보여 줍니다.
+  평균·최대 시간, 예열 시간, 분야 정답률, 태그 정확(붙인 태그 중 맞은 비율)·태그 찾음(정답 중 찾아낸 비율),
+  사진 속 글자 일치율, 실패·답 양식 오류 수
+- 합격 기준(✔/✘): 평균 10초 이하 · 분야 90% · 태그 정확 70% · 글자 일치 80% 이상
+- 보고서: `data/eval/reports/날짜시각.html` (사진 썸네일과 함께 조합별 결과를 나란히, 정답과 맞은 태그는 다홍색) + `.json`
+
 **내 사진으로 시험하기:** `tests/fixtures/local/` 폴더에 사진을 넣고 `npm test` 를 실행하면 그 사진들로도 시험합니다.
 이 폴더는 저장소에 올라가지 않습니다.
 
@@ -113,6 +140,7 @@ src/server/config.ts         설정표(.env) 읽기, 잘못된 값은 한국어�
 src/server/data-dir.ts       data 폴더 자동 생성
 src/server/vocab/seed.json   처음 단어장
 src/server/vocab/vocabulary.ts  단어장 관리 (같은 말 모으기, 태그 정리, 단어 추가)
+src/server/eval/             정확도·속도 시험 (정답지, 점수 계산, 실행, 보고서)
 src/server/ai/               AI 연결 (지시문 prompts/, 답 양식, Ollama 연결, 답 정리, 오류 구분)
 src/server/db/               데이터베이스 (설계도 migrations/, 책·사진·검색 repo/)
 src/server/ingest/           사진 들여오기 (처리 → 저장, 중복·건너뜀 결과 정리)
@@ -120,6 +148,8 @@ src/server/images/           사진 처리 (종류 확인, HEIC 풀기, 사진 �
 scripts/doctor.ts            npm run doctor
 scripts/photo-check.ts       npm run photo:check
 scripts/ai-try.ts            npm run ai:try
+scripts/eval-init.ts         npm run eval:init
+scripts/eval-ai.ts           npm run eval:ai
 tests/unit/                  자동 시험
 tests/fixtures/heic/         시험용 합성 HEIC (개인 사진 아님, make-fixtures.py 로 생성)
 tests/fixtures/local/        내 사진 시험용 (저장소에 올라가지 않음)
