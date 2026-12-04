@@ -18,7 +18,7 @@ import {
 import { decodeCsvBytes, parseCsv, toCsv } from '../../src/server/eval/csv';
 import { countTags, editDistance, judge, ocrSimilarity, summarize } from '../../src/server/eval/metrics';
 import { comparisonText, displayWidth, htmlReport, summaryTable, terminalReport } from '../../src/server/eval/report';
-import { defaultCombos, type EvalReport, loadEvalPhotos, runEval } from '../../src/server/eval/runner';
+import { comboOptions, defaultCombos, type EvalReport, loadEvalPhotos, runEval, tuneCombos } from '../../src/server/eval/runner';
 import { SEED_PATH, Vocabulary, type VocabularyData } from '../../src/server/vocab/vocabulary';
 
 const vocab = new Vocabulary(JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')) as VocabularyData);
@@ -156,22 +156,46 @@ describe('점수 계산', () => {
       ocr: 1,
       ocrN: 1,
     });
-    expect(judge(s)).toEqual({ speed: 'pass', domain: 'fail', tags: 'fail', ocr: 'pass' });
+    expect(s.failures).toEqual({ parse_error: 1 });
+    expect(judge(s)).toEqual({ speed: 'pass', speedArch: 'pass', speedText: 'none', domain: 'fail', tags: 'fail', ocr: 'pass' });
   });
 
   it('정답지가 비면 점수·판정 없음', () => {
     const s = summarize([{ ok: true, wallMs: 1000, attempts: 1, tags: ['목재'], expected: null }], vocab, null);
     expect([s.domainAcc, s.tagPrecision, s.tagRecall, s.ocr]).toEqual([null, null, null, null]);
-    expect(judge(s)).toEqual({ speed: 'pass', domain: 'none', tags: 'none', ocr: 'none' });
+    expect(judge(s)).toEqual({ speed: 'pass', speedArch: 'pass', speedText: 'none', domain: 'none', tags: 'none', ocr: 'none' });
+  });
+
+  it('속도 기준은 분야별: 건축 10초 · 전시 30초', () => {
+    const run = (photoDomain: string, sec: number) => ({ ok: true, wallMs: sec * 1000, attempts: 1, photoDomain, tags: [], expected: null });
+    const s = summarize([run('건축', 9), run('건축', 11), run('전시', 26)], vocab, null);
+    expect([s.avgSecArch, s.avgSecText]).toEqual([10, 26]);
+    expect(judge(s)).toMatchObject({ speed: 'pass', speedArch: 'pass', speedText: 'pass' });
+    const slow = summarize([run('건축', 12), run('전시', 26)], vocab, null);
+    expect(judge(slow)).toMatchObject({ speed: 'fail', speedArch: 'fail', speedText: 'pass' });
   });
 });
 
 describe('조합', () => {
-  it('기본 4조합: 모델 2종 × 태그 막기/자유', () => {
-    const c = defaultCombos('qwen3-vl:2b', { exhibitionPx: 1280 });
-    expect(c.map((x) => x.label)).toEqual(['2b · 태그막기', '2b · 태그자유', '2b-instruct · 태그막기', '2b-instruct · 태그자유']);
-    expect(c.map((x) => x.model)).toEqual(['qwen3-vl:2b', 'qwen3-vl:2b', 'qwen3-vl:2b-instruct', 'qwen3-vl:2b-instruct']);
-    expect(defaultCombos('qwen3-vl:2b-instruct', { exhibitionPx: 1280 }).map((x) => x.model)[0]).toBe('qwen3-vl:2b');
+  it('기본: 설정의 모델 × 태그 막기/자유, --models 로 여러 모델', () => {
+    const c = defaultCombos('qwen3-vl:2b-instruct', { exhibitionPx: 1280 });
+    expect(c.map((x) => x.label)).toEqual(['2b-instruct · 태그막기', '2b-instruct · 태그자유']);
+    const two = defaultCombos('qwen3-vl:2b-instruct', { models: ['qwen3-vl:2b-instruct', 'qwen3-vl:2b'], exhibitionPx: 1280 });
+    expect(two.map((x) => x.model)).toEqual(['qwen3-vl:2b-instruct', 'qwen3-vl:2b-instruct', 'qwen3-vl:2b', 'qwen3-vl:2b']);
+  });
+
+  it('--tune: 설정 비교 4조합 (모델·태그막기 고정)', () => {
+    const c = tuneCombos('qwen3-vl:2b-instruct', { exhibitionPx: 1280, numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 } });
+    expect(c.map((x) => x.label)).toEqual(['① 지금 설정', '② 안전 설정', '③ 안전 · 건축768', '④ 안전 · 반복억제1.1']);
+    expect(c.every((x) => x.model === 'qwen3-vl:2b-instruct' && x.restrictTags)).toBe(true);
+    expect(c[0]!.settings).toEqual({ numCtx: 16384, numPredict: null, repetitionGuard: false, fieldLimits: false, repeatPenalty: null });
+    expect(c[1]!.settings).toMatchObject({ numCtx: 8192, repetitionGuard: true, fieldLimits: true });
+    expect(c[2]!.architecturePx).toBe(768);
+    expect(c[3]!.settings!.repeatPenalty).toBe(1.1);
+    // 조합 설정이 분석 옵션으로 그대로 넘어간다
+    const o = comboOptions(c[2]!, { analyzeMaxPx: 1024, baseOptions: { repetitionGuard: false } });
+    expect(o).toMatchObject({ analyzeMaxPx: 768, analyzeMaxPxText: 1280, numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 }, repetitionGuard: true });
+    expect(comboOptions(c[0]!, { analyzeMaxPx: 1024 })).toMatchObject({ analyzeMaxPx: 1024, numPredict: null, repetitionGuard: false, fieldLimits: false });
   });
 
   it('--sizes 면 전시 1024px 조합 추가, --models 로 모델 지정', () => {
@@ -243,7 +267,7 @@ describe('시험 실행 (가짜 AI)', () => {
     expect(skipped).toEqual([{ file: '건축/broken.jpg', reason: expect.stringContaining('사진 파일이 아닙니다') }]);
 
     const providers: FakeProvider[] = [];
-    const combos = defaultCombos('qwen3-vl:2b', { exhibitionPx: 1280 });
+    const combos = defaultCombos('qwen3-vl:2b', { models: ['qwen3-vl:2b', 'qwen3-vl:2b-instruct'], exhibitionPx: 1280 });
     const reports = await runEval(photos, combos, {
       vocab,
       analyzeMaxPx: 1024,
@@ -303,7 +327,7 @@ describe('시험 실행 (가짜 AI)', () => {
 
   it('모델이 없는 조합은 건너뛰고, 오류는 사진별로 기록', async () => {
     const { photos } = await setup(false);
-    const reports = await runEval(photos, defaultCombos('qwen3-vl:2b', { exhibitionPx: 1280 }), {
+    const reports = await runEval(photos, defaultCombos('qwen3-vl:2b', { models: ['qwen3-vl:2b', 'qwen3-vl:2b-instruct'], exhibitionPx: 1280 }), {
       vocab,
       analyzeMaxPx: 1024,
       makeProvider: (m) =>
@@ -317,6 +341,41 @@ describe('시험 실행 (가짜 AI)', () => {
     const report: EvalReport = { startedAt: 'x', finishedAt: 'x', photos: photos.map(({ image: _i, thumbnail, ...rest }) => ({ ...rest, thumbnailBase64: thumbnail.toString('base64') })), skippedFiles: [], combos: reports };
     expect(summaryTable(report)).toContain('건너뜀 — qwen3-vl:2b-instruct 모델 없음');
     expect(comparisonText(report)).toContain('✘ 시간 초과');
+  });
+
+  it('--tune: 실패 이유와 끊기기 직전 글이 보고서에 나온다', async () => {
+    const { photos } = await setup(false);
+    const combos = tuneCombos('qwen3-vl:2b-instruct', { exhibitionPx: 1280, numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 } });
+    const providers: FakeProvider[] = [];
+    const reports = await runEval(photos, combos, {
+      vocab,
+      analyzeMaxPx: 1024,
+      makeProvider: (m) => {
+        const n = providers.length;
+        const p = new FakeProvider(m, (req) =>
+          n === 0 && !req.system.includes('전시 관람')
+            ? new AnalysisError('repetition', '같은 말을 연달아 써서 3.2초에 끊었습니다: "노출콘크리트" (다시 시도해도 반복)', { partial: '{"standard_tags":["노출콘크리트","노출콘크리트","노출콘크리트"' })
+            : answerFor(req),
+        );
+        providers.push(p);
+        return p;
+      },
+    });
+    // 조합마다 설정이 실제로 다르게 보내졌다
+    expect(providers.map((p) => p.calls[0]!.settings?.numCtx)).toEqual([16384, 8192, 8192, 8192]);
+    expect(providers.map((p) => p.calls[0]!.repetitionGuard)).toEqual([false, true, true, true]);
+    expect(providers[3]!.calls[0]!.settings?.repeatPenalty).toBe(1.1);
+    expect(reports[0]!.runs[0]).toMatchObject({ ok: false, errorCode: 'repetition', partial: expect.stringContaining('노출콘크리트') });
+    expect(reports[0]!.summary!.failures).toEqual({ repetition: 1 });
+
+    const report: EvalReport = { startedAt: 'x', finishedAt: 'x', photos: photos.map(({ image: _i, thumbnail, ...rest }) => ({ ...rest, thumbnailBase64: thumbnail.toString('base64') })), skippedFiles: [], combos: reports };
+    expect(summaryTable(report)).toContain('1 (말 반복1)');
+    expect(comparisonText(report)).toContain('끊긴 글 끝:');
+    const html = htmlReport(report, vocab);
+    expect(html).toContain('끊기기 직전 AI 가 쓴 글');
+    expect(html).toContain('기억 16384 · 상한 없음 · 반복 감지 없음');
+    expect(html).toContain('건축 768px');
+    expect(html).toContain('<th>건축 평균</th><th>전시 평균</th>');
   });
 
   it('Ollama 가 꺼지면 그 조합은 바로 멈춘다', async () => {

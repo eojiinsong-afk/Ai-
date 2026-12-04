@@ -3,8 +3,9 @@
  *  - 터미널: 조합별 요약표 + 사진별 나란히 비교
  *  - HTML: 사진 썸네일과 함께 조합별 결과를 나란히 (브라우저로 열기)
  */
+import { ERROR_LABEL, type AnalysisErrorCode } from '../ai/errors';
 import { normalizeKey, type Vocabulary } from '../vocab/vocabulary';
-import { canonicalTags, DEFAULT_CRITERIA, judge, ocrSimilarity, type Verdict } from './metrics';
+import { canonicalTags, type ComboSummary, DEFAULT_CRITERIA, judge, ocrSimilarity, type Verdict } from './metrics';
 import type { ComboReport, EvalReport, EvalRun } from './runner';
 
 // ── 터미널 ──
@@ -33,9 +34,25 @@ const sec = (x: number | null) => (x === null ? '-' : `${x.toFixed(1)}초`);
 const mark = (v: Verdict) => (v === 'pass' ? '✔' : v === 'fail' ? '✘' : '');
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' / ').trim();
 
+/** 실패 칸: "3 (시간 초과2·말 반복1)" */
+export function failureText(s: ComboSummary): string {
+  const parts = Object.entries(s.failures).map(([code, n]) => `${ERROR_LABEL[code as AnalysisErrorCode] ?? code}${n}`);
+  return parts.length ? `${s.failed} (${parts.join('·')})` : String(s.failed);
+}
+
+/** 끊긴 글의 끝부분 (반복이 보통 끝에 있으므로) */
+export function partialTail(text: string, n = 300): string {
+  return text.length > n ? `…${text.slice(-n)}` : text;
+}
+
+const RETRY_NOTE: Record<string, string> = { repetition: '말 반복 뒤 재시도', too_long: '길이 초과 뒤 재시도', parse_error: '양식 오류 뒤 재시도' };
+
+const criteriaLine = () =>
+  `합격 기준: 평균 건축 ${DEFAULT_CRITERIA.maxAvgSecArch}초 · 전시 ${DEFAULT_CRITERIA.maxAvgSecText}초 이하 · 분야 ${DEFAULT_CRITERIA.minDomainAcc * 100}% · 태그 정확 ${DEFAULT_CRITERIA.minTagPrecision * 100}% · 글자 일치 ${DEFAULT_CRITERIA.minOcr * 100}% 이상`;
+
 export function summaryTable(report: EvalReport): string {
-  const cols = ['조합', '평균', '최대', '예열', '분야', '태그 정확', '태그 찾음', '글자 일치', '실패'];
-  const widths = [30, 9, 8, 8, 8, 10, 10, 10, 6];
+  const cols = ['조합', '건축 평균', '전시 평균', '최대', '예열', '분야', '태그 정확', '태그 찾음', '글자 일치', '실패'];
+  const widths = [30, 11, 11, 8, 8, 8, 10, 10, 10, 6];
   const lines = [cols.map((c, i) => pad(c, widths[i]!)).join(''), '─'.repeat(widths.reduce((a, b) => a + b, 0))];
   for (const c of report.combos) {
     if (c.skipped || !c.summary) {
@@ -46,14 +63,15 @@ export function summaryTable(report: EvalReport): string {
     const j = judge(s);
     const cells = [
       c.combo.label,
-      `${mark(j.speed)}${sec(s.avgSec)}`,
+      `${mark(j.speedArch)}${sec(s.avgSecArch)}`,
+      `${mark(j.speedText)}${sec(s.avgSecText)}`,
       sec(s.maxSec),
       sec(s.warmupSec),
       `${mark(j.domain)}${pct(s.domainAcc)}`,
       `${mark(j.tags)}${pct(s.tagPrecision)}`,
       pct(s.tagRecall),
       `${mark(j.ocr)}${pct(s.ocr)}`,
-      `${s.failed}${s.parseErrors ? `(양식${s.parseErrors})` : ''}`,
+      failureText(s),
     ];
     lines.push(cells.map((x, i) => pad(x, widths[i]!)).join(''));
   }
@@ -91,10 +109,13 @@ export function comparisonText(report: EvalReport): string {
       if (!r) continue;
       if (!r.ok) {
         out.push(`  ${pad(c.combo.label, labelW)}✘ ${r.error}`);
+        if (r.partial) out.push(`${indent}끊긴 글 끝: ${truncate(oneLine(partialTail(r.partial, 120)), 70)}`);
+        else if (r.thinking) out.push(`${indent}생각 글만 ${r.thinking.length}자 (답은 시작 못 함)`);
         continue;
       }
       const res = r.result!;
-      out.push(`  ${pad(c.combo.label, labelW)}${pad(sec(r.wallMs / 1000), 7)}${res.title || '(제목 없음)'}`);
+      const note = [r.retryReason ? RETRY_NOTE[r.retryReason] : '', r.truncated ? '끝부분 잘림' : ''].filter(Boolean).join(' · ');
+      out.push(`  ${pad(c.combo.label, labelW)}${pad(sec(r.wallMs / 1000), 7)}${res.title || '(제목 없음)'}${note ? `  (${note})` : ''}`);
       out.push(`${indent}태그 ${res.tags.join(', ') || '-'}${res.extraTags.length ? ` (+${res.extraTags.join(', ')})` : ''}`);
       if (res.ocrText) out.push(`${indent}글자 ${truncate(oneLine(res.ocrText), 60)}`);
     }
@@ -107,7 +128,7 @@ export function terminalReport(report: EvalReport): string {
   const head = [
     '',
     `━━ 결과 요약 ━━  사진 ${report.photos.length}장 · 정답지: 분야 ${n.domain}장 · 태그 ${n.tags}장 · 글자 ${n.ocr}장`,
-    `합격 기준: 평균 ${DEFAULT_CRITERIA.maxAvgSec}초 이하 · 분야 ${DEFAULT_CRITERIA.minDomainAcc * 100}% · 태그 정확 ${DEFAULT_CRITERIA.minTagPrecision * 100}% · 글자 일치 ${DEFAULT_CRITERIA.minOcr * 100}% 이상 (✔ 합격 ✘ 미달, 정답지가 비면 표시 없음)`,
+    `${criteriaLine()} (✔ 합격 ✘ 미달, 정답지가 비면 표시 없음)`,
     '',
     summaryTable(report),
   ];
@@ -122,6 +143,20 @@ export function terminalReport(report: EvalReport): string {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+/** 조합 아래 작은 글씨: 모델과 바꾼 설정 */
+function comboDetail(c: ComboReport): string {
+  const s = c.combo.settings;
+  const parts = [c.combo.model];
+  if (s) {
+    parts.push(`기억 ${s.numCtx}`);
+    parts.push(s.numPredict ? `상한 ${s.numPredict.건축}/${s.numPredict.전시}` : '상한 없음');
+    parts.push(s.repetitionGuard ? '반복 감지' : '반복 감지 없음');
+    if (s.repeatPenalty) parts.push(`반복 억제 ${s.repeatPenalty}`);
+  }
+  if (c.combo.architecturePx) parts.push(`건축 ${c.combo.architecturePx}px`);
+  return parts.join(' · ');
+}
+
 export function htmlReport(report: EvalReport, vocab: Vocabulary): string {
   const combos = report.combos.filter((c) => !c.skipped);
   const n = answerCounts(report);
@@ -129,13 +164,13 @@ export function htmlReport(report: EvalReport, vocab: Vocabulary): string {
 
   const summaryRows = report.combos
     .map((c) => {
-      if (c.skipped || !c.summary) return `<tr><th>${esc(c.combo.label)}</th><td colspan="8" class="muted">건너뜀 — ${esc(c.skipped ?? '')}</td></tr>`;
+      if (c.skipped || !c.summary) return `<tr><th>${esc(c.combo.label)}</th><td colspan="9" class="muted">건너뜀 — ${esc(c.skipped ?? '')}</td></tr>`;
       const s = c.summary;
       const j = judge(s);
-      return `<tr><th>${esc(c.combo.label)}<small>${esc(c.combo.model)}</small></th>
-        ${verdictCell(j.speed, sec(s.avgSec))}<td>${sec(s.maxSec)}</td><td>${sec(s.warmupSec)}</td>
+      return `<tr><th>${esc(c.combo.label)}<small>${esc(comboDetail(c))}</small></th>
+        ${verdictCell(j.speedArch, sec(s.avgSecArch))}${verdictCell(j.speedText, sec(s.avgSecText))}<td>${sec(s.maxSec)}</td><td>${sec(s.warmupSec)}</td>
         ${verdictCell(j.domain, pct(s.domainAcc))}${verdictCell(j.tags, pct(s.tagPrecision))}<td>${pct(s.tagRecall)}</td>
-        ${verdictCell(j.ocr, pct(s.ocr))}<td>${s.failed}${s.parseErrors ? ` (양식 ${s.parseErrors})` : ''}</td></tr>`;
+        ${verdictCell(j.ocr, pct(s.ocr))}<td class="${s.failed ? 'err' : ''}">${esc(failureText(s))}</td></tr>`;
     })
     .join('\n');
 
@@ -151,12 +186,25 @@ export function htmlReport(report: EvalReport, vocab: Vocabulary): string {
         .map((c) => {
           const r = runOf(c, p.file);
           if (!r) return '<td class="muted">-</td>';
-          if (!r.ok) return `<td class="err">✘ ${esc(r.error ?? '')}</td>`;
+          if (!r.ok) {
+            const partial = r.partial
+              ? `<div class="meta">끊기기 직전 AI 가 쓴 글 (끝부분 · 전체 ${r.partial.length}자)</div><pre class="partial">${esc(partialTail(r.partial, 600))}</pre>`
+              : '';
+            const thinking = r.thinking
+              ? `<div class="meta">생각 글 ${r.thinking.length}자 (끝부분)</div><pre class="partial">${esc(partialTail(r.thinking, 300))}</pre>`
+              : '';
+            return `<td><div class="err">✘ ${esc(r.error ?? '')}</div><div class="meta">${sec(r.wallMs / 1000)}</div>${partial}${thinking}${!partial && !thinking ? '<div class="meta">AI 가 글자를 하나도 쓰지 않음</div>' : ''}</td>`;
+          }
           const res = r.result!;
+          const notes = [
+            r.tokensPerSec ? `초당 ${r.tokensPerSec}토큰` : '',
+            r.retryReason ? RETRY_NOTE[r.retryReason] ?? '' : r.attempts > 1 ? `${r.attempts}번 시도` : '',
+            r.truncated ? '끝부분 잘림' : '',
+          ].filter(Boolean);
           const sim = p.expected?.ocr ? ocrSimilarity(res.ocrText, p.expected.ocr) : null;
           const domainBad = p.expected?.domain && res.domain !== p.expected.domain;
           return `<td>
-            <div class="meta">${sec(r.wallMs / 1000)}${r.attempts > 1 ? ` · ${r.attempts}번 시도` : ''} · <span class="${domainBad ? 'bad' : ''}">${esc(res.domain)}</span></div>
+            <div class="meta">${sec(r.wallMs / 1000)}${notes.map((n) => ` · ${esc(n)}`).join('')} · <span class="${domainBad ? 'bad' : ''}">${esc(res.domain)}</span></div>
             <div class="title">${esc(res.title || '(제목 없음)')}</div>
             <div>${res.tags.map((t) => tagChip(t)).join('')}${res.extraTags.map((t) => tagChip(t, true)).join('')}</div>
             ${res.description ? `<p class="desc">${esc(res.description)}</p>` : ''}
@@ -196,16 +244,18 @@ export function htmlReport(report: EvalReport, vocab: Vocabulary): string {
   .desc { color: #444; font-size: 13px; margin: 6px 0; }
   pre { white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; background: #f4f4f2; padding: 6px 8px; margin: 6px 0 0; max-height: 220px; overflow: auto; }
   .err { color: #F23920; } .muted { color: #999; }
+  pre.partial { background: #fdf0ee; max-height: 160px; }
+  table.cmp { table-layout: fixed; } table.cmp pre { word-break: break-all; }
 </style></head><body>
 <h1>AI 분석 시험 결과</h1>
 <p class="lead">${esc(report.startedAt.replace('T', ' ').slice(0, 19))} · 사진 ${report.photos.length}장 · 정답지: 분야 ${n.domain} · 태그 ${n.tags} · 글자 ${n.ocr}장
  · 다홍 테두리 태그 = 정답과 일치, 점선 = 보조 태그</p>
 <h2>조합별 요약</h2>
-<table class="summary"><thead><tr><th>조합</th><th>평균</th><th>최대</th><th>예열</th><th>분야</th><th>태그 정확</th><th>태그 찾음</th><th>글자 일치</th><th>실패</th></tr></thead>
+<table class="summary"><thead><tr><th>조합</th><th>건축 평균</th><th>전시 평균</th><th>최대</th><th>예열</th><th>분야</th><th>태그 정확</th><th>태그 찾음</th><th>글자 일치</th><th>실패</th></tr></thead>
 <tbody>${summaryRows}</tbody></table>
-<p class="lead">합격 기준: 평균 ${DEFAULT_CRITERIA.maxAvgSec}초 이하 · 분야 ${DEFAULT_CRITERIA.minDomainAcc * 100}% · 태그 정확 ${DEFAULT_CRITERIA.minTagPrecision * 100}% · 글자 일치 ${DEFAULT_CRITERIA.minOcr * 100}% 이상</p>
+<p class="lead">${esc(criteriaLine())} · 실패한 사진의 시간은 평균에 들어가지 않으니 '실패' 칸도 함께 보세요</p>
 <h2>사진별 비교</h2>
-<table><thead><tr><th>사진</th><th>정답지</th>${combos.map((c) => `<th>${esc(c.combo.label)}</th>`).join('')}</tr></thead>
+<table class="cmp"><thead><tr><th style="width:180px">사진</th><th style="width:180px">정답지</th>${combos.map((c) => `<th>${esc(c.combo.label)}</th>`).join('')}</tr></thead>
 <tbody>${photoRows}</tbody></table>
 ${report.skippedFiles.length ? `<p class="lead">건너뛴 파일: ${report.skippedFiles.map((s) => esc(`${s.file} (${s.reason})`)).join(', ')}</p>` : ''}
 </body></html>

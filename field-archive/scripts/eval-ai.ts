@@ -1,27 +1,30 @@
 /**
- * npm run eval:ai [--models a,b] [--sizes] [--limit N]
+ * npm run eval:ai [--tune] [--models a,b] [--sizes] [--limit N]
  * 시험 사진을 여러 조합으로 분석해 정확도·속도를 비교한다. 정답지가 비어 있어도 비교표는 볼 수 있다.
- *   기본 조합: 모델 2종(qwen3-vl:2b, qwen3-vl:2b-instruct) × 태그 막기/자유
+ *   기본 조합: 설정의 모델(qwen3-vl:2b-instruct) × 태그 막기/자유
+ *   --tune    설정 비교 4조합: ① 지금 설정 ② 안전 설정 ③ ②+건축768px ④ ②+반복억제1.1
+ *   --models  여러 모델 비교 (예: --models qwen3-vl:2b-instruct,qwen3-vl:2b)
  *   --sizes   전시 사진을 1024px 로도 보내 1280px 와 비교
  *   --limit   앞에서부터 N장만
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createProvider } from '../src/server/ai';
+import { analyzeOptionsFrom, createProvider } from '../src/server/ai';
 import { ConfigError, loadConfig } from '../src/server/config';
 import { ensureDataDir } from '../src/server/data-dir';
 import { evalPaths, saveReport } from '../src/server/eval';
 import { listSamplePhotos, readAnswerKey, syncAnswerKey } from '../src/server/eval/answer-key';
 import { terminalReport } from '../src/server/eval/report';
-import { defaultCombos, type EvalReport, loadEvalPhotos, runEval } from '../src/server/eval/runner';
+import { defaultCombos, type EvalReport, loadEvalPhotos, runEval, tuneCombos } from '../src/server/eval/runner';
 import { VocabularyStore } from '../src/server/vocab/vocabulary';
 
 function parseArgs(argv: string[]) {
-  const out = { models: undefined as string[] | undefined, sizes: false, limit: 0 };
+  const out = { models: undefined as string[] | undefined, sizes: false, limit: 0, tune: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--models') out.models = (argv[++i] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--sizes') out.sizes = true;
+    else if (a === '--tune') out.tune = true;
     else if (a === '--limit') out.limit = Number(argv[++i]) || 0;
   }
   return out;
@@ -63,11 +66,19 @@ async function main() {
     tmpDir: path.join(config.dataDir, 'tmp'),
   });
 
-  const combos = defaultCombos(config.ai.model, { models: args.models, withSizes: args.sizes, exhibitionPx: config.image.analyzeMaxPxText });
+  const combos = args.tune
+    ? tuneCombos(args.models?.[0] ?? config.ai.model, {
+        exhibitionPx: config.image.analyzeMaxPxText,
+        numCtx: Math.min(config.ai.numCtx, 8192),
+        numPredict: config.ai.numPredict,
+      })
+    : defaultCombos(config.ai.model, { models: args.models, withSizes: args.sizes, exhibitionPx: config.image.analyzeMaxPxText });
+  if (args.tune) console.log(`설정 비교 — 모델 ${combos[0]!.model} · 태그막기 고정, 설정 4가지`);
   const combosReport = await runEval(photos, combos, {
     vocab,
     makeProvider: (model) => createProvider(config, { model }),
     analyzeMaxPx: config.image.analyzeMaxPx,
+    baseOptions: analyzeOptionsFrom(config),
     log: (line) => console.log(line),
   });
 

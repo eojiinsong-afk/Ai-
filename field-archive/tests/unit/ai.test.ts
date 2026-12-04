@@ -27,6 +27,8 @@ let server: http.Server;
 let baseUrl: string;
 let handler: Handler;
 let received: Received[];
+/** 분석 요청만 (모델 기능 확인 요청은 빼고) */
+const chats = () => received.filter((r) => r.path === '/api/chat');
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -211,12 +213,12 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
   it('보내는 내용: 모델·생각 모드 끔·설정값·양식·사진', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify(goodAnswer)));
     const out = await analyzePhoto(provider(), vocab, photo, '건축', sizes);
-    expect(received).toHaveLength(1);
-    const body = received[0]!.body!;
-    expect(received[0]!.path).toBe('/api/chat');
+    expect(chats()).toHaveLength(1);
+    const body = chats()[0]!.body!;
+    expect(chats()[0]!.path).toBe('/api/chat');
     expect(body).toMatchObject({
       model: 'qwen3-vl:2b',
-      stream: false,
+      stream: true,
       think: false,
       keep_alive: '30m',
       options: { num_ctx: 16384, temperature: 0.2 },
@@ -231,13 +233,13 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
 
     expect(out.result).toMatchObject({ domain: '건축', title: '노출 콘크리트 계단실', extraTags: ['곡선'] });
     expect(out.attempts).toBe(1);
-    expect(out.stats).toEqual({ totalMs: 3200, loadMs: 12, promptTokens: 812, outputTokens: 96 });
+    expect(out.stats).toMatchObject({ totalMs: 3200, loadMs: 12, promptTokens: 812, outputTokens: 96 });
   });
 
   it('전시 책: 전시 지시문 + 1280px', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify({ ...goodAnswer, domain: '전시' })));
     await analyzePhoto(provider(), vocab, photo, '전시', sizes);
-    const messages = received[0]!.body!.messages as Array<{ content: string; images?: string[] }>;
+    const messages = chats()[0]!.body!.messages as Array<{ content: string; images?: string[] }>;
     expect(messages[0]!.content).toContain('전시 관람 사진');
     expect((await sharp(Buffer.from(messages[1]!.images![0]!, 'base64')).metadata()).width).toBe(1280);
   });
@@ -245,12 +247,12 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
   it('태그 자유 양식으로도 보낼 수 있다', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify(goodAnswer)));
     await analyzePhoto(provider(), vocab, photo, '건축', { ...sizes, restrictTags: false });
-    expect((received[0]!.body!.format as any).properties.standard_tags.items).toEqual({ type: 'string' });
+    expect((chats()[0]!.body!.format as any).properties.standard_tags.items).toEqual({ type: 'string' });
   });
 
   it('답 양식이 깨지면 한 번 더 묻고, 그래도 깨지면 답 양식 오류', async () => {
     let n = 0;
-    handler = (_r, res) => json(res, 200, chatReply(++n === 1 ? '{"title": "계단' : JSON.stringify(goodAnswer)));
+    handler = (r, res) => (r.path === '/api/chat' ? json(res, 200, chatReply(++n === 1 ? '{"title": "계단' : JSON.stringify(goodAnswer))) : json(res, 404, {}));
     const ok = await analyzePhoto(provider(), vocab, photo, '건축', sizes);
     expect(ok.attempts).toBe(2);
 
@@ -260,7 +262,7 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     expect(err).toBeInstanceOf(AnalysisError);
     expect(err.code).toBe('parse_error');
     expect(err.stored).toMatch(/^답 양식 오류: 2번 시도했지만 JSON 이 아닌 답/);
-    expect(received).toHaveLength(2);
+    expect(chats()).toHaveLength(2);
   });
 
   it('모델이 없으면 모델 미설치', async () => {
@@ -287,7 +289,7 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     };
     const err = await analyzePhoto(provider({ timeoutMs: 300 }), vocab, photo, '건축', sizes).catch((e) => e);
     expect(err.code).toBe('timeout');
-    expect(err.stored).toBe('시간 초과: 0.3초 안에 답이 없었습니다');
+    expect(err.stored).toBe('시간 초과: 0.3초 안에 답이 없었습니다 (첫 글자도 나오지 않음 — 사진을 읽는 단계에서 멈춤)');
   });
 
   it('생각 모드를 모르는 모델이면 think 없이 다시 보낸다', async () => {
@@ -296,10 +298,10 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     const p = provider();
     const out = await analyzePhoto(p, vocab, photo, '건축', sizes);
     expect(out.result.title).toBe('노출 콘크리트 계단실');
-    expect(received.map((r) => 'think' in r.body!)).toEqual([true, false]);
+    expect(chats().map((r) => 'think' in r.body!)).toEqual([true, false]);
     // 다음부터는 처음부터 빼고 보낸다
     await analyzePhoto(p, vocab, photo, '건축', sizes);
-    expect('think' in received[2]!.body!).toBe(false);
+    expect('think' in chats()[2]!.body!).toBe(false);
   });
 
   it('그 밖의 오류는 AI 오류', async () => {
@@ -317,7 +319,7 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     handler = (_r, res) => json(res, 200, { model: 'qwen3-vl:2b', done: true, done_reason: 'load' });
     const ms = await provider().warmup();
     expect(ms).toBeGreaterThanOrEqual(0);
-    expect(received[0]!.body).toEqual({ model: 'qwen3-vl:2b', messages: [], keep_alive: '30m' });
+    expect(chats()[0]!.body).toEqual({ model: 'qwen3-vl:2b', messages: [], keep_alive: '30m' });
   });
 
   it('상태: 꺼짐 / 모델 없음 / 준비됨 / 예열됨', async () => {

@@ -61,13 +61,16 @@ export function ocrSimilarity(predicted: string, expected: string): number | nul
 }
 
 export interface Criteria {
-  maxAvgSec: number;
+  /** 건축 사진 평균 시간 상한 (초) */
+  maxAvgSecArch: number;
+  /** 전시 사진 평균 시간 상한 (초) — 읽을 글자가 많아 더 길게 */
+  maxAvgSecText: number;
   minDomainAcc: number;
   minTagPrecision: number;
   minOcr: number;
 }
 
-export const DEFAULT_CRITERIA: Criteria = { maxAvgSec: 10, minDomainAcc: 0.9, minTagPrecision: 0.7, minOcr: 0.8 };
+export const DEFAULT_CRITERIA: Criteria = { maxAvgSecArch: 10, maxAvgSecText: 30, minDomainAcc: 0.9, minTagPrecision: 0.7, minOcr: 0.8 };
 
 export interface ComboSummary {
   photos: number;
@@ -77,7 +80,12 @@ export interface ComboSummary {
   /** 다시 물어서 성공한 횟수 */
   retried: number;
   avgSec: number | null;
+  /** 분야별 평균 시간 (지시문을 고른 분야 기준) */
+  avgSecArch: number | null;
+  avgSecText: number | null;
   maxSec: number | null;
+  /** 실패 종류별 수: { timeout: 2, repetition: 1 } */
+  failures: Record<string, number>;
   warmupSec: number | null;
   /** 분야 정답률 (정답지에 분야가 적힌 사진만) */
   domainAcc: number | null;
@@ -97,6 +105,8 @@ export interface RunForSummary {
   errorCode?: string;
   wallMs: number;
   attempts: number;
+  /** 지시문을 고른 분야 (속도 기준을 나누는 데 씀) */
+  photoDomain?: string;
   domain?: string;
   tags?: string[];
   ocrText?: string;
@@ -113,13 +123,19 @@ export function summarize(runs: RunForSummary[], vocab: Vocabulary, warmupMs: nu
   const counts = withTags.map((r) => countTags(r.tags ?? [], r.expected!.tags, vocab));
   const sum = (k: keyof TagCount) => counts.reduce((a, c) => a + c[k], 0);
   const ocrScores = ok.map((r) => (r.expected?.ocr ? ocrSimilarity(r.ocrText ?? '', r.expected.ocr) : null)).filter((x): x is number => x !== null);
+  const failures: Record<string, number> = {};
+  for (const r of runs) if (!r.ok) failures[r.errorCode ?? 'provider_error'] = (failures[r.errorCode ?? 'provider_error'] ?? 0) + 1;
+  const secsOf = (d: string) => ok.filter((r) => (r.photoDomain ?? '건축') === d).map((r) => r.wallMs / 1000);
   return {
     photos: runs.length,
     succeeded: ok.length,
     failed: runs.length - ok.length,
+    failures,
     parseErrors: runs.filter((r) => r.errorCode === 'parse_error').length,
     retried: ok.filter((r) => r.attempts > 1).length,
     avgSec: mean(secs),
+    avgSecArch: mean(secsOf('건축')),
+    avgSecText: mean(secsOf('전시')),
     maxSec: secs.length ? Math.max(...secs) : null,
     warmupSec: warmupMs === null ? null : warmupMs / 1000,
     domainAcc: withDomain.length ? withDomain.filter((r) => r.domain === r.expected!.domain).length / withDomain.length : null,
@@ -135,10 +151,23 @@ export function summarize(runs: RunForSummary[], vocab: Vocabulary, warmupMs: nu
 export type Verdict = 'pass' | 'fail' | 'none';
 
 /** 합격 기준 판정 (정답지가 비어 있으면 'none') */
-export function judge(s: ComboSummary, c: Criteria = DEFAULT_CRITERIA): Record<'speed' | 'domain' | 'tags' | 'ocr', Verdict> {
+export type VerdictKey = 'speed' | 'speedArch' | 'speedText' | 'domain' | 'tags' | 'ocr';
+
+/** 속도: 분야별 기준을 모두 넘어야 합격. 실패한 사진이 있으면 그 시간은 평균에 들어가지 않으므로 '실패' 칸도 함께 볼 것 */
+function speedVerdict(s: ComboSummary, c: Criteria): Verdict {
+  const parts: Verdict[] = [];
+  if (s.avgSecArch !== null) parts.push(s.avgSecArch <= c.maxAvgSecArch ? 'pass' : 'fail');
+  if (s.avgSecText !== null) parts.push(s.avgSecText <= c.maxAvgSecText ? 'pass' : 'fail');
+  if (parts.length === 0) return 'none';
+  return parts.includes('fail') ? 'fail' : 'pass';
+}
+
+export function judge(s: ComboSummary, c: Criteria = DEFAULT_CRITERIA): Record<VerdictKey, Verdict> {
   const v = (x: number | null, ok: (n: number) => boolean): Verdict => (x === null ? 'none' : ok(x) ? 'pass' : 'fail');
   return {
-    speed: v(s.avgSec, (n) => n <= c.maxAvgSec),
+    speed: speedVerdict(s, c),
+    speedArch: v(s.avgSecArch, (n) => n <= c.maxAvgSecArch),
+    speedText: v(s.avgSecText, (n) => n <= c.maxAvgSecText),
     domain: v(s.domainAcc, (n) => n >= c.minDomainAcc),
     tags: v(s.tagPrecision, (n) => n >= c.minTagPrecision),
     ocr: v(s.ocr, (n) => n >= c.minOcr),

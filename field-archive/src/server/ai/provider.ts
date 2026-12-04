@@ -10,6 +10,22 @@ export interface VisionRequest {
   imageBase64: string;
   /** 답 양식 (JSON Schema) */
   schema: Record<string, unknown>;
+  /** 이번 요청에만 쓰는 설정 (없으면 연결의 기본값) */
+  settings?: GenerationSettings;
+  /** 말 반복 감지기를 켤지 (켜면 반복이 보이는 즉시 끊고 'repetition' 오류) */
+  repetitionGuard?: boolean;
+  /** AI 가 쓰는 글을 받는 대로 알려 준다 (실시간 보기용) */
+  onText?: (chunk: string, kind: 'answer' | 'thinking') => void;
+}
+
+export interface GenerationSettings {
+  /** AI 가 한 번에 기억하는 양 (사진 + 지시문 + 답) */
+  numCtx?: number;
+  /** 답 길이 상한 (토큰) */
+  numPredict?: number;
+  temperature?: number;
+  /** 반복 억제값 (1 보다 크면 같은 말을 덜 쓰게) */
+  repeatPenalty?: number;
 }
 
 export interface VisionStats {
@@ -19,10 +35,20 @@ export interface VisionStats {
   loadMs: number | null;
   promptTokens: number | null;
   outputTokens: number | null;
+  /** 사진·지시문을 읽는 데 걸린 시간 */
+  promptMs?: number | null;
+  /** 답을 쓰는 데 걸린 시간 */
+  evalMs?: number | null;
+  /** 초당 쓴 토큰 수 */
+  tokensPerSec?: number | null;
+  /** 끝난 이유: 'stop' 정상, 'length' 답 길이 상한에 닿음 */
+  doneReason?: string | null;
 }
 
 export interface VisionResponse {
   text: string;
+  /** 생각 모드로 쓴 글 (있으면) */
+  thinking?: string;
   stats: VisionStats;
 }
 

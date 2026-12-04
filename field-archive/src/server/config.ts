@@ -83,15 +83,19 @@ const envSchema = z.object({
   OLLAMA_HOST: str('http://localhost:11434').pipe(
     z.string().url({ message: 'http://localhost:11434 같은 주소 형식으로 적어 주세요' }),
   ),
-  OLLAMA_MODEL: str('qwen3-vl:2b').refine((m) => !isCloudModel(m), {
+  OLLAMA_MODEL: str('qwen3-vl:2b-instruct').refine((m) => !isCloudModel(m), {
     message: "':cloud' 모델은 사진이 외부로 전송되므로 사용할 수 없습니다. 로컬 모델 이름을 적어 주세요",
   }),
   OLLAMA_KEEP_ALIVE: str('30m'),
-  OLLAMA_NUM_CTX: int(16384, 2048, 262144),
+  OLLAMA_NUM_CTX: int(8192, 2048, 262144),
+  OLLAMA_REPEAT_PENALTY: num(0, 0, 2),
   OLLAMA_TEMPERATURE: num(0.2, 0, 2),
   OLLAMA_THINK: bool(false),
   OLLAMA_TIMEOUT_MS: int(120_000, 5_000, 1_800_000),
   AI_WARMUP_ON_START: bool(true),
+  AI_NUM_PREDICT: int(512, 64, 32768),
+  AI_NUM_PREDICT_TEXT: int(1536, 64, 32768),
+  AI_REPETITION_GUARD: bool(true),
 
   ANALYZE_MAX_PX: int(1024, 256, 4096),
   ANALYZE_MAX_PX_TEXT: int(1280, 256, 4096),
@@ -125,6 +129,12 @@ export interface AppConfig {
     think: boolean;
     timeoutMs: number;
     warmupOnStart: boolean;
+    /** 답 길이 상한 (토큰): 건축 / 전시 */
+    numPredict: { 건축: number; 전시: number };
+    /** 말 반복 감지기 */
+    repetitionGuard: boolean;
+    /** 반복 억제값 (null = 보내지 않음) */
+    repeatPenalty: number | null;
   };
   image: {
     analyzeMaxPx: number;
@@ -168,6 +178,9 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
       think: e.OLLAMA_THINK,
       timeoutMs: e.OLLAMA_TIMEOUT_MS,
       warmupOnStart: e.AI_WARMUP_ON_START,
+      numPredict: { 건축: e.AI_NUM_PREDICT, 전시: e.AI_NUM_PREDICT_TEXT },
+      repetitionGuard: e.AI_REPETITION_GUARD,
+      repeatPenalty: e.OLLAMA_REPEAT_PENALTY > 0 ? e.OLLAMA_REPEAT_PENALTY : null,
     },
     image: {
       analyzeMaxPx: e.ANALYZE_MAX_PX,

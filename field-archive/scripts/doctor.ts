@@ -3,6 +3,7 @@
  * 실행에 필요한 것들이 준비됐는지 하나씩 확인하고, 문제마다 해결 방법을 한 줄로 알려 준다.
  */
 import { spawnSync } from 'node:child_process';
+import os from 'node:os';
 import { type AppConfig, ConfigError, loadConfig } from '../src/server/config';
 import { ensureDataDir } from '../src/server/data-dir';
 
@@ -124,28 +125,82 @@ async function checkOllama(config: AppConfig) {
       });
       return;
     }
-    let note = '설치됨, 사진 인식 가능';
     if (caps.includes('thinking')) {
-      note += config.ai.think ? ', 생각 모드 켬(느릴 수 있음)' : ', 생각 모드 끔으로 사용';
+      add({
+        level: 'warn',
+        label: `모델 ${model}`,
+        detail: "설치됨, 그러나 '생각하는 버전'이라 답이 늦게 나와 시간 초과가 잦습니다 (맥북 에어 시험에서 4장 모두 시간 초과)",
+        fix: '.env 의 OLLAMA_MODEL 을 qwen3-vl:2b-instruct 로 바꾸세요',
+      });
+    } else {
+      add({ level: 'ok', label: `모델 ${model}`, detail: '설치됨, 사진 인식 가능' });
     }
-    add({ level: 'ok', label: `모델 ${model}`, detail: note });
   } catch (err) {
     add({ level: 'warn', label: `모델 ${model}`, detail: `기능 정보를 읽지 못했습니다 (${(err as Error).message})` });
   }
 
-  // 4) 비교 후보 (정확도 시험에서 함께 비교)
-  const instruct = model.endsWith('-instruct') ? null : `${model}-instruct`;
-  if (instruct && model.includes(':')) {
-    add(
-      has(instruct)
-        ? { level: 'ok', label: `비교 모델 ${instruct}`, detail: '설치됨 (정확도 시험에서 함께 비교)' }
-        : {
-            level: 'warn',
-            label: `비교 모델 ${instruct}`,
-            detail: '설치 안 됨 (없어도 실행에는 문제 없음)',
-            fix: `ollama pull ${instruct}`,
-          },
+  // 4) 비교 후보 (정확도 시험에서 함께 비교) — 없어도 괜찮다
+  const other = model.endsWith('-instruct') ? model.replace(/-instruct$/, '') : `${model}-instruct`;
+  if (model.includes(':')) {
+    add({
+      level: 'ok',
+      label: `비교 모델 ${other}`,
+      detail: has(other) ? '설치됨 (eval:ai 에서 함께 비교)' : '설치 안 됨 (없어도 괜찮음, 비교 시험에서만 건너뜀)',
+    });
+  }
+
+  // 5) AI 설정
+  const ai = config.ai;
+  add({
+    level: ai.numCtx > 8192 ? 'warn' : 'ok',
+    label: 'AI 설정',
+    detail: `기억 ${ai.numCtx} · 답 길이 상한 건축 ${ai.numPredict.건축} / 전시 ${ai.numPredict.전시} · 말 반복 감지 ${ai.repetitionGuard ? '켬' : '끔'}${ai.repeatPenalty ? ` · 반복 억제 ${ai.repeatPenalty}` : ''}`,
+    fix: ai.numCtx > 8192 ? `기억(OLLAMA_NUM_CTX) ${ai.numCtx} 은 메모리를 많이 씁니다. .env 에서 8192 로 바꾸세요` : undefined,
+  });
+
+  // 6) 메모리 — 모델을 실제 설정으로 불러와서, 빠른 쪽(GPU)에 다 올라갔는지 본다
+  await checkMemory(config);
+}
+
+async function checkMemory(config: AppConfig) {
+  const base = config.ai.ollamaHost;
+  const model = config.ai.model;
+  const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
+  const macGb = os.totalmem();
+  const macNote = `맥 메모리 ${Math.round(macGb / 1024 ** 3)}GB`;
+  try {
+    const started = Date.now();
+    await getJson(
+      `${base}/api/chat`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, messages: [], keep_alive: config.ai.keepAlive, options: { num_ctx: config.ai.numCtx } }),
+      },
+      120_000,
     );
+    const loadSec = ((Date.now() - started) / 1000).toFixed(1);
+    const ps = (await getJson(`${base}/api/ps`)) as { models?: Array<{ name: string; model?: string; size?: number; size_vram?: number; context_length?: number }> };
+    const m = (ps.models ?? []).find((x) => x.name === model || x.model === model || x.name === `${model}:latest`);
+    if (!m || !m.size) {
+      add({ level: 'warn', label: '메모리', detail: `${macNote} · 모델 적재 상태를 읽지 못했습니다` });
+      return;
+    }
+    const vram = m.size_vram ?? 0;
+    const onGpu = vram / m.size;
+    const ctx = m.context_length ? ` · 기억 ${m.context_length}` : '';
+    if (onGpu >= 0.95) {
+      add({ level: 'ok', label: '메모리', detail: `${macNote} · 모델 ${gb(m.size)}GB 전부 빠른 쪽(GPU)에 올라감${ctx} · 불러오기 ${loadSec}초` });
+    } else {
+      add({
+        level: 'warn',
+        label: '메모리',
+        detail: `${macNote} · 모델 ${gb(m.size)}GB 중 ${Math.round((1 - onGpu) * 100)}% 가 느린 쪽(CPU)에서 돌아갑니다${ctx} — 분석이 많이 느려집니다`,
+        fix: '다른 앱(특히 브라우저 탭)을 닫고 다시 확인하세요. 그래도 같으면 .env 의 OLLAMA_NUM_CTX 를 낮추세요',
+      });
+    }
+  } catch (err) {
+    add({ level: 'warn', label: '메모리', detail: `${macNote} · 모델을 불러오지 못했습니다 (${(err as Error).message})` });
   }
 }
 

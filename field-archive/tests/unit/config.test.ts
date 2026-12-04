@@ -12,9 +12,12 @@ describe('설정 읽기', () => {
     expect(c.host).toBe('127.0.0.1');
     expect(c.dataDir).toBe(path.resolve('/proj/data'));
     expect(c.ai).toMatchObject({
-      model: 'qwen3-vl:2b',
+      model: 'qwen3-vl:2b-instruct',
       keepAlive: '30m',
-      numCtx: 16384,
+      numCtx: 8192,
+      numPredict: { 건축: 512, 전시: 1536 },
+      repetitionGuard: true,
+      repeatPenalty: null,
       temperature: 0.2,
       think: false,
       ollamaHost: 'http://localhost:11434',

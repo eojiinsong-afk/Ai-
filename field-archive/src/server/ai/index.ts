@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config';
+import type { AnalyzeOptions } from './analyze';
 import { OllamaProvider } from './ollama';
 import type { VisionProvider } from './provider';
 
@@ -13,6 +14,18 @@ export function createProvider(config: AppConfig, overrides: { model?: string } 
     think: config.ai.think,
     timeoutMs: config.ai.timeoutMs,
   });
+}
+
+/** 설정(.env)에 맞는 분석 옵션 — 시험 명령과 분석 대기열이 같이 쓴다 */
+export function analyzeOptionsFrom(config: AppConfig): AnalyzeOptions {
+  return {
+    analyzeMaxPx: config.image.analyzeMaxPx,
+    analyzeMaxPxText: config.image.analyzeMaxPxText,
+    numPredict: config.ai.numPredict,
+    repetitionGuard: config.ai.repetitionGuard,
+    repeatPenalty: config.ai.repeatPenalty,
+    fieldLimits: true,
+  };
 }
 
 export { analyzePhoto } from './analyze';
