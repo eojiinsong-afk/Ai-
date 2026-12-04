@@ -1,0 +1,199 @@
+/** 책 — 만들기·고치기·목록·지우기 */
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Domain } from '../../vocab/vocabulary';
+import { type Db, nowIso, transaction } from '../db';
+import { newId } from '../ids';
+
+export interface Book {
+  id: string;
+  title: string;
+  /** 'YYYY.MM' */
+  visitYm: string | null;
+  category: Domain;
+  coverPhotoId: string | null;
+  description: string;
+  locationAddress: unknown | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BookSummary extends Book {
+  photoCount: number;
+  /** 표지로 쓸 사진 (지정한 표지, 없으면 가장 먼저 찍은 사진) */
+  coverPhoto: { id: string; thumbKey: string; width: number; height: number } | null;
+  /** 아직 분석이 끝나지 않은 사진 수 */
+  pendingCount: number;
+  failedCount: number;
+}
+
+export class BookNotFoundError extends Error {
+  constructor(id: string) {
+    super(`책을 찾을 수 없습니다 (${id})`);
+    this.name = 'BookNotFoundError';
+  }
+}
+
+const YM = /^\d{4}\.(0[1-9]|1[0-2])$/;
+
+/** 책 이름표: "경복궁 / 2026.03" */
+export function bookLabel(book: Pick<Book, 'title' | 'visitYm'>): string {
+  return book.visitYm ? `${book.title} / ${book.visitYm}` : book.title;
+}
+
+export const thumbKeyOf = (photoId: string) => `thumbs/${photoId}.webp`;
+
+type Row = Record<string, unknown>;
+
+const parseJson = (v: unknown): unknown => {
+  if (typeof v !== 'string' || v === '') return null;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return null;
+  }
+};
+
+function toBook(r: Row): Book {
+  return {
+    id: r.id as string,
+    title: r.title as string,
+    visitYm: (r.visit_ym as string | null) ?? null,
+    category: r.category as Domain,
+    coverPhotoId: (r.cover_photo_id as string | null) ?? null,
+    description: r.description as string,
+    locationAddress: parseJson(r.location_address_json),
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+  };
+}
+
+function validate(input: { title?: string; visitYm?: string | null; category?: string }) {
+  if (input.title !== undefined && input.title.trim() === '') throw new Error('책 제목(장소명 또는 전시명)을 입력해 주세요');
+  if (input.title !== undefined && input.title.trim().length > 100) throw new Error('책 제목은 100자 이하로 입력해 주세요');
+  if (input.visitYm && !YM.test(input.visitYm)) throw new Error(`방문 연월은 2026.03 처럼 적어 주세요 (현재: ${input.visitYm})`);
+  if (input.category !== undefined && input.category !== '건축' && input.category !== '전시')
+    throw new Error('분야는 건축 또는 전시만 가능합니다');
+}
+
+export interface NewBook {
+  title: string;
+  visitYm?: string | null;
+  category: Domain;
+  description?: string;
+}
+
+export function createBook(db: Db, input: NewBook): Book {
+  validate(input);
+  const id = newId('b');
+  const t = nowIso();
+  db.prepare(
+    `INSERT INTO books (id, title, visit_ym, category, description, created_at, updated_at)
+     VALUES (:id, :title, :visitYm, :category, :description, :t, :t)`,
+  ).run({
+    id,
+    title: input.title.trim(),
+    visitYm: input.visitYm ?? null,
+    category: input.category,
+    description: input.description?.trim() ?? '',
+    t,
+  });
+  return getBook(db, id)!;
+}
+
+export function getBook(db: Db, id: string): Book | null {
+  const r = db.prepare('SELECT * FROM books WHERE id = ?').get(id) as Row | undefined;
+  return r ? toBook(r) : null;
+}
+
+/** 같은 이름·연월의 책 찾기 (폴더를 다시 드롭했을 때 같은 책에 넣기 위함) */
+export function findBook(db: Db, title: string, visitYm: string | null): Book | null {
+  const r = db
+    .prepare('SELECT * FROM books WHERE title = ? AND visit_ym IS ? ORDER BY created_at LIMIT 1')
+    .get(title.trim(), visitYm) as Row | undefined;
+  return r ? toBook(r) : null;
+}
+
+export function listBooks(db: Db): BookSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT b.*,
+         (SELECT COUNT(*) FROM archive_photos p WHERE p.book_id = b.id) AS photo_count,
+         (SELECT COUNT(*) FROM archive_photos p WHERE p.book_id = b.id AND p.analysis_status IN ('pending', 'processing')) AS pending_count,
+         (SELECT COUNT(*) FROM archive_photos p WHERE p.book_id = b.id AND p.analysis_status = 'failed') AS failed_count,
+         COALESCE(b.cover_photo_id,
+           (SELECT p.id FROM archive_photos p WHERE p.book_id = b.id
+             ORDER BY p.captured_at IS NULL, p.captured_at, p.seq LIMIT 1)) AS cover_id
+       FROM books b
+       ORDER BY b.visit_ym IS NULL, b.visit_ym DESC, b.created_at DESC`,
+    )
+    .all() as Row[];
+  const cover = db.prepare('SELECT id, width, height FROM archive_photos WHERE id = ?');
+  return rows.map((r) => {
+    const c = r.cover_id ? (cover.get(r.cover_id as string) as Row | undefined) : undefined;
+    return {
+      ...toBook(r),
+      photoCount: Number(r.photo_count),
+      pendingCount: Number(r.pending_count),
+      failedCount: Number(r.failed_count),
+      coverPhoto: c ? { id: c.id as string, thumbKey: thumbKeyOf(c.id as string), width: Number(c.width), height: Number(c.height) } : null,
+    };
+  });
+}
+
+export interface BookPatch {
+  title?: string;
+  visitYm?: string | null;
+  category?: Domain;
+  description?: string;
+  coverPhotoId?: string | null;
+  locationAddress?: unknown | null;
+}
+
+export function updateBook(db: Db, id: string, patch: BookPatch): Book {
+  validate(patch);
+  const book = getBook(db, id);
+  if (!book) throw new BookNotFoundError(id);
+  if (patch.coverPhotoId) {
+    const owner = db.prepare('SELECT book_id FROM archive_photos WHERE id = ?').get(patch.coverPhotoId) as Row | undefined;
+    if (!owner || owner.book_id !== id) throw new Error('표지는 이 책에 있는 사진만 고를 수 있습니다');
+  }
+  const next = {
+    title: patch.title?.trim() ?? book.title,
+    visitYm: patch.visitYm === undefined ? book.visitYm : patch.visitYm,
+    category: patch.category ?? book.category,
+    description: patch.description?.trim() ?? book.description,
+    coverPhotoId: patch.coverPhotoId === undefined ? book.coverPhotoId : patch.coverPhotoId,
+    location: patch.locationAddress === undefined ? JSON.stringify(book.locationAddress) : JSON.stringify(patch.locationAddress),
+  };
+  db.prepare(
+    `UPDATE books SET title = :title, visit_ym = :visitYm, category = :category, description = :description,
+       cover_photo_id = :coverPhotoId, location_address_json = :location, updated_at = :t
+     WHERE id = :id`,
+  ).run({ ...next, location: next.location === 'null' ? null : next.location, t: nowIso(), id });
+  return getBook(db, id)!;
+}
+
+/**
+ * 책과 그 안의 사진을 모두 지운다 (사진 파일 포함).
+ * 돌려주는 값: 함께 지운 사진 수
+ */
+export function deleteBook(db: Db, dataDir: string, id: string): number {
+  if (!getBook(db, id)) throw new BookNotFoundError(id);
+  const photos = db.prepare('SELECT id, object_key FROM archive_photos WHERE book_id = ?').all(id) as Row[];
+  transaction(db, () => {
+    db.prepare('DELETE FROM books WHERE id = ?').run(id);
+  });
+  // 데이터베이스에서 지운 뒤 파일 정리 (파일 정리가 실패해도 기록은 이미 지워짐 → 다음 정리 때 처리)
+  for (const p of photos) {
+    fs.rmSync(path.join(dataDir, p.object_key as string), { force: true });
+    fs.rmSync(path.join(dataDir, thumbKeyOf(p.id as string)), { force: true });
+  }
+  fs.rmSync(path.join(dataDir, 'images', id), { recursive: true, force: true });
+  return photos.length;
+}
+
+/** 책에 든 사진 수 (삭제 확인 창용) */
+export function countPhotosInBook(db: Db, id: string): number {
+  return Number((db.prepare('SELECT COUNT(*) AS n FROM archive_photos WHERE book_id = ?').get(id) as Row).n);
+}
