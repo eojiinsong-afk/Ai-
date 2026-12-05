@@ -488,3 +488,11 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 }
 .map-card-rows .meta-key { display:block; margin:0; padding:0; border:0; color:var(--paper-48); font:8px var(--font-mono); letter-spacing:.1em; align-self:center; }
 .ledger-item.nogps { width:calc(100% - 16px); }
+
+/* ── 8단계: 푸터 구석의 시연 되돌리기 ───────────────────────────── */
+.demo-reset { display:inline-flex; align-items:center; gap:6px; margin:-5px 0; padding:4px 8px; line-height:1; border:1px solid var(--paper-16); background:transparent; color:var(--paper-48); font:8px var(--font-mono); letter-spacing:.12em; cursor:pointer; transition:color var(--dur-fast), border-color var(--dur-fast); }
+.demo-reset i { font-style:normal; font-size:10px; line-height:1; }
+.demo-reset:hover:not(:disabled) { border-color:var(--signal); color:var(--paper); }
+.demo-reset:hover:not(:disabled) i { color:var(--signal); }
+.demo-reset:disabled { cursor:wait; }
+.demo-reset .spinner { width:8px; height:8px; }

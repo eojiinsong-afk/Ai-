@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset, takeDemoNotice } from '../lib/demo';
 import { queueProgress } from '../lib/records';
 import { go, hrefOf, type Route, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
@@ -258,8 +259,62 @@ export function SystemFooter() {
         <span>LOCAL-FIRST / 127.0.0.1</span>
         <span>DATA / ./data</span>
         <a href={hrefOf({ name: 'library' })}>© 2026 FAR</a>
+        <DemoReset />
       </div>
     </footer>
+  );
+}
+
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** 푸터 오른쪽 구석: 시연 저장본으로 되돌리기 (저장본이 없으면 보이지 않는다) */
+function DemoReset() {
+  const { data } = useQuery({ queryKey: ['demo'], queryFn: api.demo, staleTime: 30_000 });
+  const { data: state } = useQuery({ queryKey: ['state'], queryFn: api.state, refetchInterval: 15_000 });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const n = takeDemoNotice();
+    if (n) useUi.getState().toast(n);
+  }, []);
+  const snap = data?.snapshot;
+  if (!snap) return null;
+  const working = (state?.counts.pending ?? 0) + (state?.counts.processing ?? 0);
+
+  const reset = async () => {
+    const answer = await useUi.getState().ask({
+      title: '시연 시작 상태로 되돌릴까요?',
+      body: [
+        `저장본: ${when(snap.savedAt)} / 레코드 ${snap.records}개 · 사진 ${snap.photos}장`,
+        working > 0 ? `지금 분석 중이거나 기다리는 사진 ${working}장은 먼저 안전하게 멈춘 뒤 되돌립니다.` : null,
+        '그 뒤에 올리거나 고친 내용, 공유 트레이와 화면 설정이 모두 저장본 상태로 돌아갑니다.',
+        '되돌리기 직전 상태는 data/demo-snapshot/before-reset 에 남아 있어 npm run demo:undo 로 되살릴 수 있습니다.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      actions: [
+        { label: '취소', value: 'cancel', kind: 'ghost' },
+        { label: 'RESET DEMO', value: 'reset', kind: 'danger' },
+      ],
+    });
+    if (answer !== 'reset') return;
+    setBusy(true);
+    try {
+      const r = await api.demoReset();
+      reloadAfterDemoReset(r.stoppedAnalysis ? DEMO_NOTICE_STOPPED : undefined);
+    } catch (err) {
+      showError(err);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button type="button" className="demo-reset" onClick={() => void reset()} disabled={busy} title={`시연 저장본 ${when(snap.savedAt)} 으로 되돌리기`}>
+      {busy ? <span className="spinner" /> : <i aria-hidden="true">↺</i>}
+      {busy ? 'RESETTING…' : 'RESET DEMO'}
+    </button>
   );
 }
 

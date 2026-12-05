@@ -19,7 +19,10 @@
     "ai:try": "tsx scripts/ai-try.ts",
     "eval:init": "tsx scripts/eval-init.ts",
     "eval:ai": "tsx scripts/eval-ai.ts",
-    "import": "tsx scripts/import.ts"
+    "import": "tsx scripts/import.ts",
+    "demo:save": "tsx scripts/demo.ts save",
+    "demo:reset": "tsx scripts/demo.ts reset",
+    "demo:undo": "tsx scripts/demo.ts undo"
   },
   "license": "UNLICENSED",
   "dependencies": {

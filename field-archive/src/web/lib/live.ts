@@ -5,6 +5,7 @@
 import { type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { BookDetail, LiveEvent, Photo, PhotoDetail, SearchResult } from './api';
+import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset } from './demo';
 import { useUi } from './store';
 import { useTray } from './tray-store';
 
@@ -61,6 +62,9 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       if (ui.openPhotoId === e.photoId) ui.openPhoto(null);
       useTray.getState().prune((t) => t.id !== e.photoId);
       refreshLists(qc);
+      return;
+    case 'demo-reset':
+      reloadAfterDemoReset(e.stoppedAnalysis ? DEMO_NOTICE_STOPPED : undefined);
       return;
     case 'books-changed':
       void qc.invalidateQueries({ queryKey: ['books'] });

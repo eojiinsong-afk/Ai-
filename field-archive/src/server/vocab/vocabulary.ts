@@ -228,6 +228,14 @@ export class VocabularyStore {
     return this.current;
   }
 
+  /** 파일이 바뀌었을 때 (시연 되돌리기) 다시 읽는다. 문제가 있으면 지금 단어장을 그대로 쓴다. */
+  reload(): void {
+    const data = readJson(this.file);
+    const problems = validateVocabulary(data);
+    if (problems.length > 0) throw new Error(`어휘 사전에 문제가 있습니다 (${this.file}): ${problems[0]}`);
+    this.current = new Vocabulary(data);
+  }
+
   /**
    * 화면에서 입력한 새 단어를 단어장에 넣는다.
    * 이미 있는 단어(동의어 포함)면 그 표준 단어를 알려 주고 아무것도 바꾸지 않는다.

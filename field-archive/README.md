@@ -61,6 +61,9 @@
 | `npm run eval:init` | 정확도 시험용 정답지(`data/eval/expected.csv`)를 만들거나 새 사진 줄을 추가합니다 |
 | `npm run eval:ai` | 정확도·속도 시험. 시험 사진을 여러 조합으로 분석해 요약표와 사진별 비교표를 보여 주고, 사진과 함께 보는 보고서를 저장합니다. `--tune` (설정 4가지 비교), `--models a,b` (여러 모델 비교), `--sizes` (전시 1024px 비교 추가), `--limit 5` (앞 5장만) |
 | `npm run import ~/Desktop/202603_경복궁` | 폴더 하나를 책 한 권으로 들여오기. 폴더 이름에서 책 이름·방문 연월을 읽고(`202603_경복궁`, `2026-03 경복궁`, `경복궁_2026.03` 등), 사진을 저장한 뒤 한 장씩 분석하고 결과와 작품-캡션 짝을 보여 줍니다. `--전시`/`--건축` (분야, 기본은 이름에 '전시·展·exhibition' 이 있으면 전시), `--title`·`--ym` (이름·연월 직접 지정), `--retry-failed` (실패했던 사진 다시 분석), `--no-analyze` (저장만). Ctrl+C 로 멈춰도 다음에 이어서 분석합니다 |
+| `npm run demo:save` | 지금 서재를 '시연 시작 상태'로 저장 (`data/demo-snapshot/`). 저장해 두면 화면 맨 아래 오른쪽 구석에 `RESET DEMO` 버튼이 생깁니다 |
+| `npm run demo:reset` | 저장해 둔 시연 시작 상태로 되돌리기 (화면의 `RESET DEMO` 와 같음). 직전 상태는 `data/demo-snapshot/before-reset/` 에 남습니다 |
+| `npm run demo:undo` | 방금 되돌린 것을 취소하고 되돌리기 직전 상태로 되살리기 |
 | `npm test` | 자동 시험 전체 실행 |
 | `npm run typecheck` | 코드 문법·타입 검사 |
 
@@ -77,7 +80,7 @@ data/
   images/ thumbs/   변환된 사진과 썸네일
   exports/          만든 PDF
   eval/             정확도 시험용 사진과 결과
-  demo-snapshot/    시연용 복원 지점
+  demo-snapshot/    시연용 저장본 (npm run demo:save) · before-reset/ = 되돌리기 직전 상태
   tmp/              업로드 중 임시 파일
 ```
 
@@ -255,6 +258,18 @@ data/
 - 화면의 제목·라벨·버튼은 짧은 영문이고, 안내·확인 창·오류는 한국어입니다.
 - 서버는 내 맥 안에서만 열립니다 (127.0.0.1). 같은 와이파이의 다른 기기에서도 접속할 수 없습니다.
 
+## 시연용 저장·되돌리기 (8단계)
+
+시연 전에 서재를 원하는 상태로 만들어 두고 `npm run demo:save` 로 저장합니다. 시연 중에 사진을 올리거나 태그를 고치거나 레코드를 지워도,
+화면 맨 아래 오른쪽 구석의 `RESET DEMO` (또는 `npm run demo:reset`) 한 번이면 저장한 상태로 돌아갑니다.
+
+- **되돌아가는 것**: 레코드·사진·태그·작품-캡션 짝·동네 이름·검색 색인, 사진 파일(`images/`·`thumbs/`), 어휘 사전, 그리고 열려 있는 모든 화면의 공유 트레이와 화면 설정(보기·필터)
+- **그대로 두는 것**: 만든 PDF(`exports/`), `.env` 설정
+- **분석 중에 눌러도 안전**: 새 바꾸기 요청(사진 올리기 등)을 잠시 막고 → 처리 중이던 요청이 끝나기를 기다리고 → AI 분석을 멈춰(분석 중이던 사진은 '대기'로) → 되돌린 뒤 → 분석을 다시 켭니다. 데이터베이스는 열린 채로 한 묶음 안에서 바꾸므로 잠기지 않고, 중간에 실패하면 하나도 바뀌지 않습니다. 분석이 20초 안에 멈추지 않으면 아무것도 바꾸지 않고 다시 눌러 달라고 알려 줍니다.
+- **잘못 눌렀다면**: `npm run demo:undo` 로 되돌리기 직전 상태로 되살립니다.
+- 앱이 켜져 있으면 명령은 서버에게 맡기고(위 안전장치 그대로), 꺼져 있으면 data 폴더에서 바로 처리합니다.
+- 저장본이 없으면 버튼은 보이지 않습니다.
+
 ## 정확도·속도 시험 (`npm run eval:ai`)
 
 - 시험 사진: `data/eval/samples/` (하위 폴더 `건축`·`전시` 로 나누면 분야가 자동으로 채워짐)
@@ -279,7 +294,8 @@ data/
 ```
 src/server/index.ts          npm start (서버 켜기·끄기, 대기열 시작, 브라우저 열기)
 src/server/app.ts            웹 서버 조립 (창구 묶기, 오류를 한국어로, 사진 파일 내보내기)
-src/server/routes/           창구 (책·사진·검색·태그·단어장·상태·실시간 소식·공유 PDF)
+src/server/routes/           창구 (책·사진·검색·태그·단어장·상태·실시간 소식·공유 PDF·시연 되돌리기)
+src/server/demo/             시연 저장본 만들기·되돌리기·되살리기 (열린 DB 를 한 묶음 안에서 갈아 끼움)
 src/server/export/           공유 PDF 짜임(표지·차례·칸막이·1/2/4장)·글꼴 잘라 넣기·그리기 (pdf-lib)
 src/server/events/           실시간 소식 방송 (분석 진행을 열린 화면에 바로 알림)
 src/web/                     화면 (React) — views/ CRATE·TRACKS·MAP, components/ 위쪽 바·트랙 카드·조사서·레이저, lib/ 올리기·폴더 읽기·실시간 소식·번호·GPS·지도 묶기·카카오 불러오기, styles/ 시안 스타일
@@ -301,6 +317,7 @@ scripts/ai-try.ts            npm run ai:try
 scripts/eval-init.ts         npm run eval:init
 scripts/eval-ai.ts           npm run eval:ai
 scripts/import.ts            npm run import
+scripts/demo.ts              npm run demo:save · demo:reset · demo:undo
 tests/unit/                  자동 시험
 tests/fixtures/heic/         시험용 합성 HEIC (개인 사진 아님, make-fixtures.py 로 생성)
 tests/fixtures/local/        내 사진 시험용 (저장소에 올라가지 않음)

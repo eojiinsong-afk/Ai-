@@ -11,6 +11,7 @@ import { PROJECT_ROOT } from './config';
 import { BookNotFoundError } from './db/repo/books';
 import { DuplicatePhotoError, PhotoNotFoundError } from './db/repo/photos';
 import { bookRoutes } from './routes/books';
+import { type DemoTimeouts, demoRoutes } from './routes/demo';
 import { exportRoutes, type Revealer } from './routes/exports';
 import type { AppContext } from './routes/context';
 import { UserError } from './routes/context';
@@ -27,6 +28,8 @@ export interface BuildOptions {
   logger?: boolean;
   /** Finder 에서 보기 (시험에서는 가짜로 바꿔 끼운다) */
   reveal?: Revealer;
+  /** 시연 되돌리기 기다림 시간 (시험용) */
+  demo?: DemoTimeouts;
 }
 
 const HANGUL = /[가-힣]/;
@@ -51,6 +54,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
     return reply.status(500).send({ error: `서버 오류: ${err.message}` });
   });
 
+  demoRoutes(app, ctx, opts.demo); // 맨 먼저: 되돌리는 동안 다른 창구의 바꾸기 요청을 막는 문지기 포함
   systemRoutes(app, ctx);
   bookRoutes(app, ctx);
   photoRoutes(app, ctx);

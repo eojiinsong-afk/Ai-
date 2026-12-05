@@ -9,7 +9,9 @@ export type LiveEvent =
   | { type: 'photo-added'; photo: Photo }
   | { type: 'photo-updated'; photo: Photo }
   | { type: 'photo-deleted'; photoId: string; bookId: string }
-  | { type: 'books-changed' };
+  | { type: 'books-changed' }
+  /** 시연 저장본으로 되돌렸다 → 열린 화면은 모두 새로 고친다 */
+  | { type: 'demo-reset'; stoppedAnalysis: boolean };
 
 export class EventBus {
   private listeners = new Set<(e: LiveEvent) => void>();

@@ -3,12 +3,13 @@ import type { ProviderStatus } from '../../server/ai/provider';
 import type { Book, BookSummary } from '../../server/db/repo/books';
 import type { AnalysisStatus, Photo } from '../../server/db/repo/photos';
 import type { SearchResult } from '../../server/db/repo/search';
+import type { SnapshotInfo } from '../../server/demo/snapshot';
 import type { LiveEvent } from '../../server/events/bus';
 import type { IngestResult } from '../../server/ingest/ingest-photo';
 import type { QueueState } from '../../server/queue/worker';
 import type { Domain } from '../../server/vocab/vocabulary';
 
-export type { Book, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult };
+export type { Book, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo };
 
 export class ApiError extends Error {
   constructor(
@@ -70,6 +71,8 @@ export const api = {
   retryFailed: (bookId?: string) => call<{ queued: number }>('POST', '/api/ai/retry-failed', { bookId }),
 
   config: () => call<{ kakaoJsKey: string | null }>('GET', '/api/config'),
+  demo: () => call<{ snapshot: SnapshotInfo | null; beforeReset: SnapshotInfo | null; busy: 'reset' | 'save' | null }>('GET', '/api/demo'),
+  demoReset: (undo = false) => call<{ restored: SnapshotInfo; backup: SnapshotInfo; stoppedAnalysis: string | null }>('POST', '/api/demo/reset', { undo }),
   books: () => call<{ books: BookSummary[] }>('GET', '/api/books'),
   book: (id: string) => call<BookDetail>('GET', `/api/books/${id}`),
   createBook: (input: { folderName?: string; title?: string; visitYm?: string | null; category?: Domain }) =>
