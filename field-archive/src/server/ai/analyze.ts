@@ -99,6 +99,7 @@ export async function analyzePhoto(
   let lastError: AnalysisError | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (opts.signal?.aborted) throw new AnalysisError('timeout', '요청이 중단되었습니다');
     if (attempt > 1 && retryReason) opts.onRetry?.(retryReason, attempt);
     let res;
     try {

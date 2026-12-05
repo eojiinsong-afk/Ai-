@@ -15,7 +15,8 @@
     "photo:check": "tsx scripts/photo-check.ts",
     "ai:try": "tsx scripts/ai-try.ts",
     "eval:init": "tsx scripts/eval-init.ts",
-    "eval:ai": "tsx scripts/eval-ai.ts"
+    "eval:ai": "tsx scripts/eval-ai.ts",
+    "import": "tsx scripts/import.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {

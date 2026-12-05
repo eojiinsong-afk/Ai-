@@ -37,6 +37,8 @@ export interface Photo {
   description: string;
   ocrText: string;
   pairedCaptionPhotoId: string | null;
+  /** 짝을 손으로 지정했는지 (자동 계산이 덮어쓰지 않음) */
+  pairingManual: boolean;
   analysisStatus: AnalysisStatus;
   analysisError: string | null;
   analysisStartedAt: string | null;
@@ -102,6 +104,7 @@ export function toPhoto(r: Row): Photo {
     description: r.description as string,
     ocrText: r.ocr_text as string,
     pairedCaptionPhotoId: (r.paired_caption_photo_id as string | null) ?? null,
+    pairingManual: Number(r.pairing_manual ?? 0) === 1,
     analysisStatus: r.analysis_status as AnalysisStatus,
     analysisError: (r.analysis_error as string | null) ?? null,
     analysisStartedAt: (r.analysis_started_at as string | null) ?? null,
@@ -383,8 +386,58 @@ export function requeueFailed(db: Db, bookId?: string): number {
   return Number((bookId ? stmt.run(bookId) : stmt.run()).changes);
 }
 
+/** 분석을 다시 대기로 (멈춤·중단·다시 분석). 분석 중이던 사진도 대기로 돌린다 */
+export function markAnalysisPending(db: Db, id: string): boolean {
+  const r = db
+    .prepare(
+      `UPDATE archive_photos SET analysis_status = 'pending', analysis_error = NULL, analysis_started_at = NULL, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(nowIso(), id);
+  return Number(r.changes) > 0;
+}
+
+/** 분석 상태별 사진 수 (책 하나 또는 전체) */
+export function countByStatus(db: Db, bookId?: string): Record<AnalysisStatus, number> {
+  const rows = (
+    bookId
+      ? db.prepare('SELECT analysis_status s, COUNT(*) n FROM archive_photos WHERE book_id = ? GROUP BY s').all(bookId)
+      : db.prepare('SELECT analysis_status s, COUNT(*) n FROM archive_photos GROUP BY s').all()
+  ) as Row[];
+  const out: Record<AnalysisStatus, number> = { pending: 0, processing: 0, done: 0, failed: 0 };
+  for (const r of rows) out[r.s as AnalysisStatus] = Number(r.n);
+  return out;
+}
+
+/** 자동 짝짓기 결과 저장 (손으로 지정한 짝은 건드리지 않음) */
 export function setPairedCaption(db: Db, id: string, captionPhotoId: string | null): void {
-  db.prepare('UPDATE archive_photos SET paired_caption_photo_id = ?, updated_at = ? WHERE id = ?').run(captionPhotoId, nowIso(), id);
+  db.prepare('UPDATE archive_photos SET paired_caption_photo_id = ?, updated_at = ? WHERE id = ? AND pairing_manual = 0').run(
+    captionPhotoId,
+    nowIso(),
+    id,
+  );
+}
+
+/** 짝을 손으로 지정 (captionPhotoId = null 이면 "캡션 없음"으로 고정) */
+export function setManualPairing(db: Db, id: string, captionPhotoId: string | null): Photo {
+  const photo = mustGet(db, id);
+  if (captionPhotoId !== null) {
+    if (captionPhotoId === id) throw new Error('자기 자신을 캡션으로 지정할 수 없습니다');
+    const caption = mustGet(db, captionPhotoId);
+    if (caption.bookId !== photo.bookId) throw new Error('같은 책의 사진만 캡션으로 지정할 수 있습니다');
+  }
+  db.prepare('UPDATE archive_photos SET paired_caption_photo_id = ?, pairing_manual = 1, updated_at = ? WHERE id = ?').run(
+    captionPhotoId,
+    nowIso(),
+    id,
+  );
+  return getPhoto(db, id)!;
+}
+
+/** "자동으로 되돌리기": 손 지정 표시를 지운다 (다음 짝짓기 계산 때 자동으로 정해짐) */
+export function clearManualPairing(db: Db, id: string): void {
+  mustGet(db, id);
+  db.prepare('UPDATE archive_photos SET pairing_manual = 0, updated_at = ? WHERE id = ?').run(nowIso(), id);
 }
 
 export function deletePhoto(db: Db, dataDir: string, id: string): void {

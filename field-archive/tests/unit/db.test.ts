@@ -75,7 +75,7 @@ const exists = (key: string) => fs.existsSync(path.join(dataDir, key));
 
 describe('데이터베이스 열기', () => {
   it('설계도를 적용하고, 다시 열어도 한 번만 적용된다', () => {
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(1);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(2);
     const b = createBook(db, { title: '경복궁', visitYm: '2026.03', category: '건축' });
     db.close();
     db = openDb(dataDir);
