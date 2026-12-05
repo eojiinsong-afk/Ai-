@@ -145,7 +145,7 @@ function CrateEntry({ book, no, lat }: { book: BookSummary; no: string; lat: num
         }
       }}
     >
-      <div className="jacket-stage">
+      <div className="jacket-stage" data-lock="" data-lock-label={`LOCK / REC-${no} / ${book.title}`}>
         <div className="vinyl-disc" aria-hidden="true">
           <span className="vinyl-label">FAR / {no}</span>
         </div>

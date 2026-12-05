@@ -42,6 +42,8 @@ export const TrackCard = memo(function TrackCard({ photo, index, recordDomain, r
       aria-label={`Inspect ${photo.title || photo.filename}`}
       aria-pressed={selected}
       data-photo={photo.filename}
+      data-lock=""
+      data-lock-label={`LOCK / TRK-${pad(index)}${tags[0] ? ` / ${tags[0]}` : ''}`}
       onClick={() => onSelect(photo.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {

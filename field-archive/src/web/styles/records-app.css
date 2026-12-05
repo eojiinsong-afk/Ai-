@@ -177,3 +177,26 @@ textarea.note-field { display:block; padding:8px 9px; border-color:var(--paper-1
 
 /* 레이저 기준점: 시안에는 top/left 가 없어 긴 화면에서 커서가 내용 아래로 밀려났다 → 화면 왼쪽 위에 고정 */
 .laser-cursor, .laser-trail { top:0; left:0; }
+
+/* ── HUD 조준선 덧붙임 (3단계): 아주 옅은 레이저선 · 좌표 · 카드 락온 ── */
+.laser-line, .laser-coord, .laser-lock { position:fixed; top:0; left:0; pointer-events:none; opacity:0; will-change:transform; }
+.laser-line { z-index:98; }
+.laser-line.h { width:100vw; height:1px; margin-top:-.5px; }
+.laser-line.v { height:100vh; width:1px; margin-left:-.5px; }
+/* 사진 감상을 방해하지 않게: 선은 다홍 8%, 좌표 글씨는 흰색 32% 만 */
+.laser-line { background:rgba(242,57,32,.08); }
+body.laser-on .laser-line, body.laser-on .laser-coord { opacity:1; }
+.laser-coord { z-index:100; color:rgba(255,255,255,.32); font:8px var(--font-mono); letter-spacing:.1em; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+body.laser-off .laser-line, body.laser-off .laser-coord, body.laser-off .laser-lock { display:none; }
+/* 락온 브래킷: 카드 네 귀퉁이에 다홍 ┌ ┐ └ ┘ */
+.laser-lock { z-index:99; }
+.laser-lock i { position:absolute; width:16px; height:16px; border:0 solid var(--signal); filter:drop-shadow(0 0 4px rgba(242,57,32,.55)); }
+.laser-lock i:nth-child(1) { top:-4px; left:-4px; border-top-width:2px; border-left-width:2px; }
+.laser-lock i:nth-child(2) { top:-4px; right:-4px; border-top-width:2px; border-right-width:2px; }
+.laser-lock i:nth-child(3) { bottom:-4px; left:-4px; border-bottom-width:2px; border-left-width:2px; }
+.laser-lock i:nth-child(4) { bottom:-4px; right:-4px; border-bottom-width:2px; border-right-width:2px; }
+.laser-lock-label { position:absolute; left:-4px; bottom:calc(100% + 6px); max-width:calc(100% + 8px); overflow:hidden; text-overflow:ellipsis; padding:2px 5px; background:var(--signal); color:#fff; font:600 8px var(--font-mono); letter-spacing:.08em; white-space:nowrap; }
+.laser-lock-label:empty { display:none; }
+@media (hover:none), (pointer:coarse) {
+  .laser-line, .laser-coord, .laser-lock { display:none; }
+}
