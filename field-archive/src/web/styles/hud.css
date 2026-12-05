@@ -1,0 +1,221 @@
+/* ══════════════════════════════════════════════════════════════
+ * HUD 층 — 레트로 테크 계기판 + 객체 인식 + 조사서(아카이브)
+ *  · 모든 모서리는 직각 (둥근 곳 없음)
+ *  · 흐림(유리) 대신 1px 실선과 머리카락 격자
+ *  · 뷰파인더 모서리 ┌ ┐ └ ┘ 와 교차점 점
+ *  · 태그는 직사각 바, 강조는 다홍 / 코발트 바탕에 고대비 글씨
+ * blueroom.css 뒤에 읽혀서 그 위를 덮어쓴다.
+ * ══════════════════════════════════════════════════════════════ */
+
+:root {
+  --hud-line: rgba(170, 205, 255, 0.22);
+  --hud-line-2: rgba(200, 225, 255, 0.42);
+  --hud-panel: rgba(6, 22, 58, 0.82);
+  --hud-panel-2: rgba(8, 30, 76, 0.92);
+  --cobalt-hi: #1f5fe0;
+  --bk: 9px; /* 모서리 브래킷 길이 */
+}
+
+/* ── 1. 전면 칼각 + 흐림 걷어내기 ── */
+*, *::before, *::after { border-radius: 0 !important; }
+* { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.glass { background: var(--hud-panel); border-color: var(--hud-line); }
+
+/* ── 2. 방 배경: 코발트·딥네이비를 또렷하게, 격자 + 교차점 + 스캔라인 ── */
+.room {
+  background:
+    radial-gradient(70% 60% at 100% 30%, rgba(31, 95, 224, 0.55) 0%, transparent 70%),
+    linear-gradient(160deg, #06132e 0%, var(--navy) 26%, #0a2f7a 55%, var(--cobalt) 80%, #1450c0 100%);
+}
+.room::before {
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.55) 1px, transparent 1.6px),
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+  background-position: -48px -48px, 0 0, 0 0, 0 0, 0 0;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.95), rgba(0,0,0,0.45));
+}
+.room::after { opacity: 0.55; } /* 필름 그레인은 살짝만 */
+/* CRT 스캔라인: 화면 전체에 아주 옅은 가로줄 */
+.app::after {
+  content: ''; position: fixed; inset: 0; z-index: 200; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(0, 6, 20, 0.16) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+.room svg.circles { opacity: .7; }
+
+/* ── 공통 부품: 버튼·입력·배지·세그먼트 ── */
+.btn { background: rgba(6, 22, 58, 0.55); border-color: var(--hud-line-2); box-shadow: none; }
+.btn:hover { background: rgba(255,255,255,.08); border-color: #fff; }
+.btn.primary, .btn.accent { box-shadow: none; }
+.field { background: rgba(4, 16, 44, 0.6); border-color: var(--hud-line-2); box-shadow: none; }
+.field:focus { border-color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); outline: none; }
+.badge { background: rgba(6, 22, 58, 0.55); border-color: var(--hud-line-2); }
+.seg { background: rgba(4, 16, 44, 0.6); padding: 0; gap: 0; border-color: var(--hud-line-2); }
+.seg button { height: 28px; border-right: 1px solid var(--hud-line); }
+.seg button:last-child { border-right: 0; }
+.dot.ok, .dot.bad { box-shadow: none; }
+.topbar { background: rgba(5, 18, 46, 0.92); border-bottom-color: var(--hud-line-2); }
+.brand-mark i:nth-child(3) { transform: none; }
+
+/* 상자 그림자 대부분 제거 — 깊이는 선으로만 */
+.book:hover, .pcard:hover, .popover, .search-hint, .modal, .toast, .suggest, .drawer { box-shadow: none; }
+
+/* ── 뷰파인더 모서리 브래킷 ┌ ┐ └ ┘ + 교차점 점 ── */
+.pcard, .book, .filters, .dropzone, .modal, .popover, .name-prompt, .drawer .hero-img, .empty-state { position: relative; }
+.pcard::before, .book::before, .filters::before, .dropzone::before, .modal::before, .popover::before,
+.name-prompt::before, .drawer .hero-img::before, .empty-state::before {
+  content: ''; position: absolute; inset: -1px; z-index: 3; pointer-events: none;
+  --c: var(--bk-c, #fff);
+  background:
+    linear-gradient(var(--c), var(--c)) left top / var(--bk) 2px,
+    linear-gradient(var(--c), var(--c)) left top / 2px var(--bk),
+    linear-gradient(var(--c), var(--c)) right top / var(--bk) 2px,
+    linear-gradient(var(--c), var(--c)) right top / 2px var(--bk),
+    linear-gradient(var(--c), var(--c)) left bottom / var(--bk) 2px,
+    linear-gradient(var(--c), var(--c)) left bottom / 2px var(--bk),
+    linear-gradient(var(--c), var(--c)) right bottom / var(--bk) 2px,
+    linear-gradient(var(--c), var(--c)) right bottom / 2px var(--bk);
+  background-repeat: no-repeat;
+  transition: inset .18s cubic-bezier(.2,.8,.2,1);
+}
+/* 교차점 점: 브래킷 바깥 대각선 자리에 작은 사각 점 4개 */
+.book::after, .filters::after, .dropzone::after, .modal::after, .name-prompt::after, .pcard::after {
+  content: ''; position: absolute; inset: -5px; z-index: 3; pointer-events: none;
+  --d: rgba(255, 255, 255, 0.7);
+  background:
+    linear-gradient(var(--d), var(--d)) left top / 2px 2px,
+    linear-gradient(var(--d), var(--d)) right top / 2px 2px,
+    linear-gradient(var(--d), var(--d)) left bottom / 2px 2px,
+    linear-gradient(var(--d), var(--d)) right bottom / 2px 2px;
+  background-repeat: no-repeat;
+}
+/* 호버: 브래킷이 다홍으로 바뀌며 살짝 조여든다 (조준) */
+.pcard:hover::before, .book:hover::before { --bk-c: var(--accent); inset: 3px; }
+.pcard.selected { box-shadow: none; }
+.pcard.selected::before { --bk-c: var(--accent); }
+
+/* ── 카드 ── */
+.pcard, .book { background: rgba(5, 20, 54, 0.78); border-color: var(--hud-line); overflow: visible; }
+.pcard .img, .book .cover { overflow: hidden; }
+.pcard:hover, .book:hover { transform: none; border-color: var(--hud-line-2); }
+.pcard .img, .book .cover { border-bottom: 1px solid var(--hud-line); }
+.book .cover .spine { width: 4px; }
+
+/* 순번 (001 / (01)) — 모노스페이스, 구석에 작게 */
+.idx {
+  font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 500; letter-spacing: .12em;
+  color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+.pcard > .idx { position: absolute; right: 9px; bottom: 7px; z-index: 2; }
+.pcard:hover > .idx, .pcard.selected > .idx { color: var(--accent); }
+.book .body { position: relative; }
+.book .body .idx { position: absolute; right: 12px; top: 13px; }
+.book .title { padding-right: 36px; }
+
+/* 상태 표시: 직사각 라벨 */
+.state-pill, .tag-cat {
+  height: 18px; padding: 0 6px; background: rgba(4, 14, 38, 0.88); border-color: var(--hud-line-2);
+}
+.state-pill.failed { background: var(--accent); }
+.book .cover .cat { left: 12px; top: 10px; }
+
+/* ── 3. 태그 = 고대비 직사각 바 ── */
+.chips { gap: 3px; }
+.chip {
+  height: 19px; padding: 0 6px; gap: 5px;
+  background: var(--accent); border: 1px solid var(--accent); color: #fff;
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
+}
+.chip.lg { height: 24px; padding: 0 8px; font-size: 12.5px; }
+.chip.extra { background: transparent; border: 1px dashed rgba(255,255,255,.7); color: #fff; }
+.chip.ghost { background: rgba(4, 16, 44, 0.6); border-color: var(--hud-line-2); color: var(--text-2); }
+button.chip.ghost.on { background: var(--cobalt-hi); border-color: #fff; color: #fff; }
+button.chip.ghost:hover { border-color: #fff; }
+.chip button.x { width: 14px; height: 14px; margin-right: -2px; border-left: 1px solid rgba(255,255,255,.35); padding-left: 3px; width: 17px; }
+.chip button.x:hover { background: #fff; color: var(--accent); }
+
+/* ── 객체 인식 상자 (분석 중 / 호버) ── */
+.pcard .bbox {
+  position: absolute; left: 20%; top: 22%; right: 26%; bottom: 20%; z-index: 2; pointer-events: none;
+  border: 1px solid var(--accent); opacity: 0;
+  transition: opacity .15s, left .25s, top .25s, right .25s, bottom .25s;
+}
+/* 상자 왼쪽 위 이름표 */
+.pcard .bbox b {
+  position: absolute; left: -1px; bottom: 100%;
+  height: 15px; padding: 0 5px; line-height: 15px;
+  background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; letter-spacing: .08em; white-space: nowrap;
+}
+/* 오른쪽 위에서 꺾여 나가는 직각 지시선 + 끝점 */
+.pcard .bbox::before {
+  content: ''; position: absolute; left: calc(100% - 1px); bottom: calc(100% - 1px);
+  width: 22px; height: 12px; border-left: 1px solid var(--accent); border-top: 1px solid var(--accent);
+}
+.pcard .bbox::after {
+  content: ''; position: absolute; left: calc(100% + 19px); bottom: calc(100% + 9px); width: 5px; height: 5px; background: var(--accent);
+}
+.pcard:hover .bbox { opacity: 1; left: 14%; top: 18%; right: 18%; bottom: 14%; }
+.pcard.processing .bbox { opacity: 1; animation: hunt 2.4s steps(1, end) infinite; }
+.pcard.processing .bbox b { display: none; } /* 분석 중 이름표는 왼쪽 위 ANALYZING 표시가 대신한다 */
+@keyframes hunt {
+  0%   { left: 20%; top: 22%; right: 26%; bottom: 20%; }
+  25%  { left: 8%;  top: 30%; right: 44%; bottom: 12%; }
+  50%  { left: 40%; top: 14%; right: 10%; bottom: 36%; }
+  75%  { left: 26%; top: 34%; right: 22%; bottom: 8%; }
+}
+/* 기존 스캔 빛줄기는 얇은 한 줄로 */
+.pcard.processing .img::after {
+  height: 1px; top: 0; background: var(--accent); box-shadow: 0 0 0 0 transparent;
+  animation: scanline 1.6s linear infinite;
+}
+@keyframes scanline { from { top: 0; } to { top: 100%; } }
+
+/* 진행 막대: 칸 눈금 */
+.progressbar { height: 6px; background: rgba(255,255,255,.08); border: 1px solid var(--hud-line); }
+.progressbar i { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 8px); }
+.skeleton-line { height: 8px; }
+
+/* ── 드롭 영역 · 안내 ── */
+.dropzone { border: 1px dashed var(--hud-line-2); background: rgba(4, 16, 44, 0.45); }
+.dropzone:hover { border-color: #fff; }
+.dropzone .drop-icon { box-shadow: none; width: 48px; height: 48px; }
+.name-prompt { --bk-c: var(--accent); }
+.drop-overlay { background: rgba(5, 18, 46, .78); }
+.drop-overlay .box { border: 1px dashed #fff; }
+
+/* ── 4. 조사서 표 (사진 상세의 정보) ── */
+.kv.dossier {
+  display: block; border-top: 1px solid var(--hud-line-2); font-family: 'JetBrains Mono', 'D2Coding', monospace;
+}
+.kv.dossier .row { display: grid; grid-template-columns: 112px 1fr; border-bottom: 1px solid var(--hud-line); }
+.kv.dossier dt {
+  display: flex; gap: 8px; align-items: center; padding: 6px 10px 6px 0;
+  border-right: 1px solid var(--hud-line); color: var(--text-3);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .14em;
+}
+.kv.dossier dt .i { color: var(--accent); font-weight: 500; letter-spacing: .04em; }
+.kv.dossier dd { padding: 6px 0 6px 12px; color: #fff; font-size: 12px; word-break: break-all; }
+.kv.dossier dd a { color: #fff; text-decoration: none; border-bottom: 1px solid var(--accent); }
+.kv.dossier .row:hover { background: rgba(255,255,255,.04); }
+
+/* 상세 서랍: 섹션 머리 = 가는 선 + 라벨 */
+.drawer { background: rgba(5, 18, 48, 0.97); border-left-color: var(--hud-line-2); }
+.drawer .section h5 { border-bottom: 1px solid var(--hud-line); padding-bottom: 6px; }
+.drawer .section h5::before { content: '▌'; color: var(--accent); font-size: 9px; }
+.drawer .hero-img { --bk: 14px; margin: -18px -22px 0; background: #030b1e; }
+.drawer .title-field { margin: 0; }
+.suggest { background: #071a44; }
+.pair-box, .error-box { background: rgba(4, 16, 44, 0.6); }
+.pair-box img { border: 1px solid var(--hud-line); }
+
+/* 알림·확인 창 */
+.modal { background: var(--hud-panel-2); }
+.toast { background: rgba(5, 18, 46, .97); }
+.toast.error::before { width: 6px; height: 12px; }
+
+/* 둥근 대기 표시 대신 사각 회전 */
+.spinner { border-width: 1.5px; }

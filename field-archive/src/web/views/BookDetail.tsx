@@ -213,8 +213,8 @@ export function BookDetail({ id }: { id: string }) {
         </div>
       ) : (
         <div className="grid">
-          {photos.map((p) => (
-            <PhotoCard key={p.id} photo={p} paired={paired.has(p.id)} />
+          {photos.map((p, i) => (
+            <PhotoCard key={p.id} index={i + 1} photo={p} paired={paired.has(p.id)} />
           ))}
           {active.map((u) => (
             <UploadCard key={u.id} item={u} />

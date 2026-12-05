@@ -94,8 +94,8 @@ export function Library() {
         </div>
       ) : (
         <div className="books">
-          {books.map((b) => (
-            <BookCard key={b.id} book={b} />
+          {books.map((b, i) => (
+            <BookCard key={b.id} book={b} index={i + 1} />
           ))}
         </div>
       )}
@@ -155,7 +155,7 @@ function LoosePrompt({ onCreate }: { onCreate: (name: string) => Promise<void> }
   );
 }
 
-function BookCard({ book }: { book: BookSummary }) {
+function BookCard({ book, index }: { book: BookSummary; index: number }) {
   const busy = book.pendingCount;
   const done = book.photoCount - book.pendingCount;
   return (
@@ -171,6 +171,7 @@ function BookCard({ book }: { book: BookSummary }) {
         )}
       </div>
       <div className="body">
+        <span className="idx">({String(index).padStart(2, '0')})</span>
         <div className="title">{book.title}</div>
         <div className="meta">
           <span>{book.visitYm ?? '----.--'}</span>

@@ -86,8 +86,8 @@ export function SearchView() {
         </div>
       ) : (
         <div className="grid">
-          {(data?.items ?? []).map((p) => (
-            <PhotoCard key={p.id} photo={p} bookLabel={bookName.get(p.bookId)} />
+          {(data?.items ?? []).map((p, i) => (
+            <PhotoCard key={p.id} index={i + 1} photo={p} bookLabel={bookName.get(p.bookId)} />
           ))}
         </div>
       )}

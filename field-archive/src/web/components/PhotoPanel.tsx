@@ -111,7 +111,6 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
   };
 
   const fail = photo.analysisStatus === 'failed' ? failureInfo(photo) : null;
-  const meta = photo.metadata as { camera?: { make?: string; model?: string }; lens?: string };
 
   return (
     <>
@@ -185,37 +184,55 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
 
         <div className="section">
-          <h5>INFO</h5>
-          <dl className="kv">
-            <dt>BOOK</dt>
-            <dd>
-              {book ? (
-                <a href={bookHref(book.id)} onClick={onClose}>
-                  {book.title} {book.visitYm ?? ''}
-                </a>
-              ) : (
-                '-'
-              )}
-            </dd>
-            <dt>SHOT</dt>
-            <dd>{shotTime(photo.capturedAt) || '—'}</dd>
-            {meta.camera?.model && (
-              <>
-                <dt>CAMERA</dt>
-                <dd>{[meta.camera.make, meta.camera.model].filter(Boolean).join(' ')}</dd>
-              </>
-            )}
-            <dt>SIZE</dt>
-            <dd>
-              {photo.width} × {photo.height}
-            </dd>
-            <dt>DOMAIN</dt>
-            <dd>{domainLabel(photo.domain)}</dd>
-          </dl>
+          <h5>DOSSIER</h5>
+          <Dossier rows={dossierRows(data, onClose)} />
         </div>
       </div>
     </>
   );
+}
+
+/** 조사서 표: 얇은 가로선으로 나뉜 '항목 | 값' */
+function Dossier({ rows }: { rows: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="kv dossier">
+      {rows.map(([k, v], i) => (
+        <div className="row" key={k}>
+          <dt>
+            <span className="i">{String(i + 1).padStart(2, '0')}</span>
+            {k}
+          </dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function dossierRows({ photo, book }: PhotoDetail, onClose: () => void): Array<[string, React.ReactNode]> {
+  const m = photo.metadata;
+  const rows: Array<[string, React.ReactNode]> = [];
+  rows.push(['FILE', photo.filename]);
+  rows.push([
+    'RECORD',
+    book ? (
+      <a href={bookHref(book.id)} onClick={onClose}>
+        {book.title} {book.visitYm ?? ''}
+      </a>
+    ) : (
+      '—'
+    ),
+  ]);
+  rows.push(['SHOT', shotTime(photo.capturedAt) || '—']);
+  const cam = [m.make, m.model && m.make && m.model.startsWith(m.make) ? m.model.slice(m.make.length).trim() : m.model].filter(Boolean).join(' ');
+  if (cam) rows.push(['CAMERA', cam]);
+  if (m.lensModel) rows.push(['LENS', m.lensModel]);
+  if (m.gps) rows.push(['GPS', `${m.gps.lat.toFixed(5)}, ${m.gps.lng.toFixed(5)}${m.gps.alt !== null ? ` · ${m.gps.alt}m` : ''}`]);
+  rows.push(['SIZE', `${m.originalWidth ?? photo.width} × ${m.originalHeight ?? photo.height}`]);
+  rows.push(['DOMAIN', domainLabel(photo.domain)]);
+  rows.push(['STATUS', photo.edited ? 'EDITED' : photo.analysisStatus.toUpperCase()]);
+  rows.push(['ID', photo.id.slice(0, 8).toUpperCase()]);
+  return rows;
 }
 
 /** 누르면 고칠 수 있는 글 칸. 칸을 벗어나거나 Enter(제목) / ⌘Enter(긴 글) 로 저장 */

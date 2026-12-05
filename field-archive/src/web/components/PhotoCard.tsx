@@ -6,14 +6,18 @@ import type { UploadItem } from '../lib/uploads';
 import { IconLink } from './Icons';
 import { TagChips } from './TagChips';
 
+export const idx = (n: number) => String(n).padStart(3, '0');
+
 interface Props {
   photo: Photo;
   bookLabel?: string;
   paired?: boolean;
+  /** 격자 안 순번 (001, 002 …) */
+  index?: number;
 }
 
 /** 사진 카드: 썸네일 + 제목 + 다홍 태그 칩 + 분석 상태 */
-export const PhotoCard = memo(function PhotoCard({ photo, bookLabel, paired }: Props) {
+export const PhotoCard = memo(function PhotoCard({ photo, bookLabel, paired, index }: Props) {
   const open = useUi((s) => s.openPhoto);
   const selected = useUi((s) => s.openPhotoId === photo.id);
   const st = photo.analysisStatus;
@@ -35,7 +39,13 @@ export const PhotoCard = memo(function PhotoCard({ photo, bookLabel, paired }: P
           </span>
         )}
         {photo.edited && st === 'done' && <span className="state-pill edited">EDITED</span>}
+        {(st === 'processing' || st === 'done') && (
+          <span className="bbox" aria-hidden>
+            <b>{photo.tags[0] ?? photo.extraTags[0] ?? 'OBJECT'}</b>
+          </span>
+        )}
       </div>
+      {index !== undefined && <span className="idx">{idx(index)}</span>}
       <div className="body">
         {bookLabel && <div className="book-label">{bookLabel}</div>}
         {st === 'done' || photo.title ? (
