@@ -39,6 +39,8 @@ export interface Photo {
   pairedCaptionPhotoId: string | null;
   /** 짝을 손으로 지정했는지 (자동 계산이 덮어쓰지 않음) */
   pairingManual: boolean;
+  /** 분석 뒤 사람이 제목·설명·글자·태그를 고쳤는지 */
+  edited: boolean;
   analysisStatus: AnalysisStatus;
   analysisError: string | null;
   analysisStartedAt: string | null;
@@ -105,6 +107,7 @@ export function toPhoto(r: Row): Photo {
     ocrText: r.ocr_text as string,
     pairedCaptionPhotoId: (r.paired_caption_photo_id as string | null) ?? null,
     pairingManual: Number(r.pairing_manual ?? 0) === 1,
+    edited: Number(r.edited ?? 0) === 1,
     analysisStatus: r.analysis_status as AnalysisStatus,
     analysisError: (r.analysis_error as string | null) ?? null,
     analysisStartedAt: (r.analysis_started_at as string | null) ?? null,
@@ -235,13 +238,11 @@ export function listPhotosInBook(db: Db, bookId: string): Photo[] {
   ).map(toPhoto);
 }
 
-function saveTags(db: Db, id: string, tags: string[], extraTags: string[]): Photo {
-  db.prepare('UPDATE archive_photos SET tags_json = ?, extra_tags_json = ?, updated_at = ? WHERE id = ?').run(
-    JSON.stringify(tags),
-    JSON.stringify(extraTags),
-    nowIso(),
-    id,
-  );
+/** 태그 저장. byHand: 사람이 고친 것인지 (단어장 편입으로 자동으로 올리는 경우는 아님) */
+function saveTags(db: Db, id: string, tags: string[], extraTags: string[], byHand = true): Photo {
+  db.prepare(
+    `UPDATE archive_photos SET tags_json = ?, extra_tags_json = ?, edited = CASE WHEN ? THEN 1 ELSE edited END, updated_at = ? WHERE id = ?`,
+  ).run(JSON.stringify(tags), JSON.stringify(extraTags), byHand ? 1 : 0, nowIso(), id);
   return getPhoto(db, id)!;
 }
 
@@ -288,7 +289,7 @@ export function promoteExtraTag(db: Db, vocab: Vocabulary, word: string): number
   for (const r of rows.map(toPhoto)) {
     if (!r.extraTags.some((t) => normalizeKey(t) === key)) continue;
     const tags = r.tags.includes(canon) ? r.tags : [...r.tags, canon];
-    saveTags(db, r.id, tags, r.extraTags.filter((t) => normalizeKey(t) !== key));
+    saveTags(db, r.id, tags, r.extraTags.filter((t) => normalizeKey(t) !== key), false);
     n++;
   }
   return n;
@@ -304,7 +305,7 @@ export interface PhotoTextPatch {
 export function updatePhotoText(db: Db, id: string, patch: PhotoTextPatch): Photo {
   const p = mustGet(db, id);
   db.prepare(
-    `UPDATE archive_photos SET title = :title, description = :description, ocr_text = :ocrText, domain = :domain, updated_at = :t
+    `UPDATE archive_photos SET title = :title, description = :description, ocr_text = :ocrText, domain = :domain, edited = 1, updated_at = :t
      WHERE id = :id`,
   ).run({
     title: patch.title?.trim() ?? p.title,
@@ -339,7 +340,7 @@ export function applyAnalysisResult(db: Db, id: string, r: AnalysisResult): Phot
   mustGet(db, id);
   db.prepare(
     `UPDATE archive_photos SET domain = :domain, title = :title, tags_json = :tags, extra_tags_json = :extra,
-       description = :description, ocr_text = :ocr, analysis_status = 'done', analysis_error = NULL, updated_at = :t
+       description = :description, ocr_text = :ocr, analysis_status = 'done', analysis_error = NULL, edited = 0, updated_at = :t
      WHERE id = :id`,
   ).run({
     domain: r.domain,

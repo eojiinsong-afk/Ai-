@@ -1,0 +1,35 @@
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+
+/* 블루룸 — 짙은 남색에서 코발트·하늘색으로 번지는 방, 그 위에 흰 선과 다홍색 하나 */
+:root {
+  --navy: #0b1e40;
+  --cobalt: #0a46a8;
+  --blue: #165cc8;
+  --sky: #4fa3e3;
+  --mist: #8e9eb3;
+  --accent: #f23920;
+  --accent-hover: #ff4b31;
+  --accent-soft: rgba(242, 57, 32, 0.16);
+
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.72);
+  --text-3: rgba(255, 255, 255, 0.5);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-2: rgba(255, 255, 255, 0.22);
+
+  --glass: rgba(255, 255, 255, 0.07);
+  --glass-2: rgba(255, 255, 255, 0.12);
+  --glass-strong: rgba(9, 28, 66, 0.78);
+  --blur: blur(18px) saturate(140%);
+
+  --ok: #6fe3b1;
+  --warn: #ffc85c;
+
+  --r-sm: 8px;
+  --r: 14px;
+  --r-lg: 22px;
+  --shadow: 0 18px 50px rgba(3, 12, 32, 0.45);
+
+  --font: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}

@@ -141,7 +141,7 @@ export class Vocabulary {
 }
 
 export type AddWordResult =
-  | { status: 'added'; tag: string; domain: Domain }
+  | { status: 'added'; tag: string; domain: Domain; group: string }
   | { status: 'exists'; tag: string; domain: Domain | null };
 
 /** 단어장 내용 점검. 문제를 한국어 문장 목록으로 돌려준다 (없으면 빈 목록). */
@@ -232,7 +232,7 @@ export class VocabularyStore {
    * 화면에서 입력한 새 단어를 단어장에 넣는다.
    * 이미 있는 단어(동의어 포함)면 그 표준 단어를 알려 주고 아무것도 바꾸지 않는다.
    */
-  addWord(rawWord: string, domain: Domain): AddWordResult {
+  addWord(rawWord: string, domain: Domain, group: string = USER_GROUP): AddWordResult {
     if (!DOMAINS.includes(domain)) throw new Error(`분야는 건축 또는 전시만 가능합니다 (현재: ${domain})`);
     const word = cleanWord(rawWord);
     if (!normalizeKey(word)) throw new Error('추가할 단어가 비어 있습니다');
@@ -243,9 +243,11 @@ export class VocabularyStore {
 
     const next: VocabularyData = structuredClone(this.current.data);
     const groups = next.domains[domain];
-    groups[USER_GROUP] = [...(groups[USER_GROUP] ?? []), word];
+    // 이미 있는 묶음만 고를 수 있다 (없는 이름이면 '사용자 추가')
+    const target = group in groups ? group : USER_GROUP;
+    groups[target] = [...(groups[target] ?? []), word];
     writeJsonAtomic(this.file, next);
     this.current = new Vocabulary(next);
-    return { status: 'added', tag: word, domain };
+    return { status: 'added', tag: word, domain, group: target };
   }
 }

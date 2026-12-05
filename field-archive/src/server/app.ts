@@ -1,0 +1,79 @@
+/**
+ * 웹 서버 조립 — 창구(route)들을 한데 묶는다.
+ * 시험에서는 이 함수로 서버를 만들어 실제 포트 없이 요청을 보내 본다.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { PROJECT_ROOT } from './config';
+import { BookNotFoundError } from './db/repo/books';
+import { DuplicatePhotoError, PhotoNotFoundError } from './db/repo/photos';
+import { bookRoutes } from './routes/books';
+import type { AppContext } from './routes/context';
+import { UserError } from './routes/context';
+import { photoRoutes } from './routes/photos';
+import { systemRoutes } from './routes/system';
+
+export const WEB_DIST = path.join(PROJECT_ROOT, 'web-dist');
+/** 한 장 최대 크기 (RAW·큰 HEIC 대비) */
+export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+
+export interface BuildOptions {
+  /** 만들어 둔 화면(web-dist)을 함께 내보낼지 (기본: 폴더가 있으면) */
+  serveWeb?: boolean;
+  logger?: boolean;
+}
+
+const HANGUL = /[가-힣]/;
+
+export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1024 * 1024 });
+  await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
+
+  // 분석 대기열 소식을 화면으로 전달
+  const offQueue = ctx.queue.on((event) => ctx.bus.emit({ type: 'queue', event }));
+  app.addHook('onClose', async () => offQueue());
+
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, _req, reply) => {
+    if (err instanceof UserError) return reply.status(err.status).send({ error: err.message });
+    if (err instanceof BookNotFoundError || err instanceof PhotoNotFoundError) return reply.status(404).send({ error: err.message });
+    if (err instanceof DuplicatePhotoError) return reply.status(409).send({ error: err.message, existing: err.existing });
+    if (err.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: '사진 파일이 너무 큽니다 (최대 300MB)' });
+    if (err.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: err.message });
+    // 저장소의 검사 오류는 한국어 문장 → 사용자에게 그대로 보여 준다
+    if (HANGUL.test(err.message)) return reply.status(400).send({ error: err.message });
+    app.log.error(err);
+    return reply.status(500).send({ error: `서버 오류: ${err.message}` });
+  });
+
+  systemRoutes(app, ctx);
+  bookRoutes(app, ctx);
+  photoRoutes(app, ctx);
+
+  // 저장된 사진·썸네일 (data 폴더 밖은 열 수 없음)
+  for (const sub of ['images', 'thumbs'] as const) {
+    await app.register(fastifyStatic, {
+      root: path.join(ctx.config.dataDir, sub),
+      prefix: `/files/${sub}/`,
+      decorateReply: false,
+      dotfiles: 'deny',
+      maxAge: '7d',
+      immutable: true,
+    });
+  }
+
+  const serveWeb = opts.serveWeb ?? fs.existsSync(path.join(WEB_DIST, 'index.html'));
+  if (serveWeb) {
+    await app.register(fastifyStatic, { root: WEB_DIST, prefix: '/' });
+    // 화면 안의 주소(/books/…)로 바로 들어와도 화면을 보여 준다
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === 'GET' && !/^\/(api|files|assets)\//.test(req.url)) return reply.sendFile('index.html');
+      return reply.status(404).send({ error: '없는 주소입니다' });
+    });
+  } else {
+    app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: '없는 주소입니다' }));
+  }
+  return app;
+}

@@ -199,7 +199,7 @@ describe('data/vocabulary.json 저장소', () => {
 
   it('새 단어를 추가하면 바로 쓰이고, 다시 불러와도 남아 있다', () => {
     const store = new VocabularyStore(dir);
-    expect(store.addWord(' 쪽마루 ', '건축')).toEqual({ status: 'added', tag: '쪽마루', domain: '건축' });
+    expect(store.addWord(' 쪽마루 ', '건축')).toEqual({ status: 'added', tag: '쪽마루', domain: '건축', group: '사용자 추가' });
     expect(store.vocabulary.splitTags(['쪽마루']).standard).toEqual(['쪽마루']);
 
     const reloaded = new VocabularyStore(dir);

@@ -1,0 +1,126 @@
+/** 서버 창구 부르기 — 실패하면 서버가 준 한국어 오류 문장을 그대로 던진다 */
+import type { ProviderStatus } from '../../server/ai/provider';
+import type { Book, BookSummary } from '../../server/db/repo/books';
+import type { AnalysisStatus, Photo } from '../../server/db/repo/photos';
+import type { SearchResult } from '../../server/db/repo/search';
+import type { LiveEvent } from '../../server/events/bus';
+import type { IngestResult } from '../../server/ingest/ingest-photo';
+import type { QueueState } from '../../server/queue/worker';
+import type { Domain } from '../../server/vocab/vocabulary';
+
+export type { Book, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult };
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('답사 서재 서버에 연결할 수 없습니다. 터미널에서 npm start 가 켜져 있는지 확인해 주세요.', 0);
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new ApiError(data.error ?? `요청 실패 (${res.status})`, res.status);
+  return data as T;
+}
+
+export interface AppState {
+  ai: ProviderStatus;
+  queue: { state: QueueState; pausedBecause: string | null; currentPhotoId: string | null };
+  counts: Record<AnalysisStatus, number>;
+}
+
+export interface BookDetail {
+  book: Book;
+  photos: Photo[];
+  counts: Record<AnalysisStatus, number>;
+  editedCount: number;
+  pairs: Array<{ artworkId: string; captionId: string; summary: string; manual: boolean }>;
+}
+
+export interface PhotoDetail {
+  photo: Photo;
+  book: Book | null;
+  caption: { photo: Photo; summary: string } | null;
+  artworks: Photo[];
+}
+
+export interface SearchParams {
+  q: string;
+  tags: string[];
+  domain: Domain | null;
+  bookId: string | null;
+}
+
+export const api = {
+  state: () => call<AppState>('GET', '/api/state'),
+  warmup: () => call<{ ms: number }>('POST', '/api/ai/warmup'),
+  retryFailed: (bookId?: string) => call<{ queued: number }>('POST', '/api/ai/retry-failed', { bookId }),
+
+  books: () => call<{ books: BookSummary[] }>('GET', '/api/books'),
+  book: (id: string) => call<BookDetail>('GET', `/api/books/${id}`),
+  createBook: (input: { folderName?: string; title?: string; visitYm?: string | null; category?: Domain }) =>
+    call<{ book: Book; created: boolean }>('POST', '/api/books', input),
+  updateBook: (id: string, patch: Partial<Pick<Book, 'title' | 'visitYm' | 'category' | 'description' | 'coverPhotoId'>>) =>
+    call<{ book: Book }>('PATCH', `/api/books/${id}`, patch),
+  deleteBook: (id: string) => call<{ removed: number }>('DELETE', `/api/books/${id}`),
+  reanalyzeBook: (id: string, opts: { includeEdited?: boolean; onlyFailed?: boolean }) =>
+    call<{ queued: number; skippedEdited: number }>('POST', `/api/books/${id}/reanalyze`, opts),
+
+  photo: (id: string) => call<PhotoDetail>('GET', `/api/photos/${id}`),
+  updatePhoto: (id: string, patch: Partial<Pick<Photo, 'title' | 'description' | 'ocrText'>>) =>
+    call<{ photo: Photo }>('PATCH', `/api/photos/${id}`, patch),
+  addTag: (id: string, word: string) => call<{ photo: Photo }>('POST', `/api/photos/${id}/tags`, { word }),
+  removeTag: (id: string, tag: string) => call<{ photo: Photo }>('DELETE', `/api/photos/${id}/tags/${encodeURIComponent(tag)}`),
+  setCaption: (id: string, captionId: string | null) => call<{ photo: Photo }>('PUT', `/api/photos/${id}/caption`, { captionId }),
+  autoCaption: (id: string) => call<{ photo: Photo }>('DELETE', `/api/photos/${id}/caption`),
+  reanalyzePhoto: (id: string) => call<{ queued: boolean; photo: Photo }>('POST', `/api/photos/${id}/reanalyze`),
+  deletePhoto: (id: string) => call<{ ok: true }>('DELETE', `/api/photos/${id}`),
+
+  search: (p: SearchParams) => {
+    const qs = new URLSearchParams();
+    if (p.q.trim()) qs.set('q', p.q.trim());
+    if (p.tags.length) qs.set('tags', p.tags.join(','));
+    if (p.domain) qs.set('domain', p.domain);
+    if (p.bookId) qs.set('bookId', p.bookId);
+    return call<SearchResult>('GET', `/api/search?${qs}`);
+  },
+  tags: (opts: { domain?: Domain | null; bookId?: string | null } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.domain) qs.set('domain', opts.domain);
+    if (opts.bookId) qs.set('bookId', opts.bookId);
+    return call<{ tags: Array<{ tag: string; kind: 'standard' | 'extra'; count: number }> }>('GET', `/api/tags?${qs}`);
+  },
+  vocab: () => call<{ domains: Record<Domain, Record<string, string[]>>; synonyms: Record<string, string[]> }>('GET', '/api/vocab'),
+  addWord: (word: string, domain: Domain) =>
+    call<{ result: { status: 'added' | 'exists'; tag: string }; promoted: number }>('POST', '/api/vocab', { word, domain }),
+
+  /** 사진 한 장 올리기 */
+  upload: async (bookId: string, file: File, signal?: AbortSignal): Promise<IngestResult> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    let res: Response;
+    try {
+      res = await fetch(`/api/books/${bookId}/photos`, { method: 'POST', body: form, signal });
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') throw err;
+      throw new ApiError('서버에 연결할 수 없어 올리지 못했습니다', 0);
+    }
+    const data = (await res.json().catch(() => ({}))) as IngestResult & { error?: string };
+    if (!res.ok) throw new ApiError(data.error ?? `올리기 실패 (${res.status})`, res.status);
+    return data;
+  },
+};
+
+export const fileUrl = (key: string) => `/files/${key}`;
