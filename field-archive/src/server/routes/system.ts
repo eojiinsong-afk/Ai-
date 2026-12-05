@@ -29,6 +29,9 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   });
 
+  /** 화면이 쓰는 설정 (카카오 지도 JavaScript 키 — 브라우저용 키라 화면에 넘겨도 된다. 등록한 사이트 주소에서만 동작) */
+  app.get('/api/config', async () => ({ kakaoJsKey: ctx.config.kakao.jsKey || null }));
+
   app.post('/api/ai/warmup', async () => ({ ms: await provider.warmup() }));
 
   app.post<{ Body: { bookId?: string } }>('/api/ai/retry-failed', async (req) => ({ queued: retryFailed(db, queue, req.body?.bookId) }));

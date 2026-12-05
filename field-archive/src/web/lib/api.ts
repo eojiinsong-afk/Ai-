@@ -69,11 +69,12 @@ export const api = {
   warmup: () => call<{ ms: number }>('POST', '/api/ai/warmup'),
   retryFailed: (bookId?: string) => call<{ queued: number }>('POST', '/api/ai/retry-failed', { bookId }),
 
+  config: () => call<{ kakaoJsKey: string | null }>('GET', '/api/config'),
   books: () => call<{ books: BookSummary[] }>('GET', '/api/books'),
   book: (id: string) => call<BookDetail>('GET', `/api/books/${id}`),
   createBook: (input: { folderName?: string; title?: string; visitYm?: string | null; category?: Domain }) =>
     call<{ book: Book; created: boolean }>('POST', '/api/books', input),
-  updateBook: (id: string, patch: Partial<Pick<Book, 'title' | 'visitYm' | 'category' | 'description' | 'coverPhotoId'>>) =>
+  updateBook: (id: string, patch: Partial<Pick<Book, 'title' | 'visitYm' | 'category' | 'description' | 'coverPhotoId' | 'locationAddress'>>) =>
     call<{ book: Book }>('PATCH', `/api/books/${id}`, patch),
   deleteBook: (id: string) => call<{ removed: number }>('DELETE', `/api/books/${id}`),
   reanalyzeBook: (id: string, opts: { includeEdited?: boolean; onlyFailed?: boolean }) =>

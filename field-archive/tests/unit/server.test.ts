@@ -300,3 +300,26 @@ describe('검색·상태', () => {
     expect(bus.size).toBe(1); // 연결이 끊기면 듣기를 그만둔다 (남은 1개는 시험의 events 기록)
   });
 });
+
+describe('7단계: 지도 설정·동네 이름', () => {
+  it('카카오 키가 없으면 null 을 알려 준다 (화면은 도식 지도판)', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/config' })).json()).toEqual({ kakaoJsKey: null });
+    expect(parseConfig({ DATA_DIR: dataDir, VITE_KAKAO_JS_KEY: 'abc123' }).kakao.jsKey).toBe('abc123');
+  });
+
+  it('동네 이름을 저장·지우고, 잘못된 형식은 한국어로 거절한다', async () => {
+    const bookId = (await post('/api/books', { title: '공간 사옥' })).json().book.id;
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/books/${bookId}`, payload });
+    const addr = { region: ' 서울 종로구 원서동 ', lat: 37.5762, lng: 126.9879, source: 'kakao', at: '2026-12-05T00:00:00.000Z' };
+    const ok = (await patch({ locationAddress: addr })).json();
+    expect(ok.book.locationAddress).toMatchObject({ region: '서울 종로구 원서동', lat: 37.5762, lng: 126.9879, source: 'kakao' });
+    // 다른 칸을 고쳐도 동네 이름은 그대로
+    expect((await patch({ title: '공간 사옥 (아라리오)' })).json().book.locationAddress.region).toBe('서울 종로구 원서동');
+    for (const bad of [{ ...addr, region: '' }, { ...addr, lat: 123 }, { ...addr, region: 'x'.repeat(121) }, 'hello']) {
+      const res = await patch({ locationAddress: bad });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toContain('위치 정보');
+    }
+    expect((await patch({ locationAddress: null })).json().book.locationAddress).toBeNull();
+  });
+});

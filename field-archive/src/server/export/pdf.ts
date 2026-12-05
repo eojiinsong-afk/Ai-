@@ -85,13 +85,19 @@ function centroid(photos: readonly Photo[]): { lat: number; lng: number } | null
   return { lat: pts.reduce((s, g) => s + g.lat, 0) / pts.length, lng: pts.reduce((s, g) => s + g.lng, 0) / pts.length };
 }
 
+/** 지도에서 찾아 둔 동네 이름 (서울 종로구 원서동) */
+export const regionOf = (book: Pick<Book, 'locationAddress'> | undefined): string | null => {
+  const r = (book?.locationAddress as { region?: unknown } | null | undefined)?.region;
+  return typeof r === 'string' && r.trim() ? r.trim() : null;
+};
+
 /** 사진 옆 조사표 줄 (빈 줄은 뺀다) */
 export function photoRows(photo: Photo, book: Book | undefined, artwork: ArtworkInfo | null): Array<[string, string]> {
   const gps = photo.metadata.gps;
   const camera = [[photo.metadata.make, photo.metadata.model].filter(Boolean).join(' '), photo.metadata.lensModel].filter(Boolean).join(' · ');
   const rows: Array<[string, string]> = [
     ['DATE', stamp(photo.capturedAt)],
-    ['PLACE', [book?.title, gps ? coordOf(gps.lat, gps.lng) : ''].filter(Boolean).join(' / ')],
+    ['PLACE', [[book?.title, regionOf(book)].filter(Boolean).join(' · '), gps ? coordOf(gps.lat, gps.lng) : ''].filter(Boolean).join(' / ')],
     ['CAMERA', camera],
     ['TAGS', [...photo.tags, ...photo.extraTags].join(' · ')],
   ];
@@ -376,6 +382,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
           ['DATE', book?.visitYm ?? 'UNDATED'],
           ['DOMAIN', domainWord(book?.category)],
           ['TRACKS', `${pad(g.photos.length)} IN THIS SHARE`],
+          ['ADDRESS', regionOf(book) ?? '—'],
           ['COORD', c ? coordOf(c.lat, c.lng) : 'NOT SET'],
         ],
         M,

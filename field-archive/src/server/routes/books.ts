@@ -69,6 +69,7 @@ export function bookRoutes(app: FastifyInstance, ctx: AppContext) {
     for (const k of ['title', 'visitYm', 'category', 'description', 'coverPhotoId'] as const) {
       if (k in b) (patch as Record<string, unknown>)[k] = b[k];
     }
+    if ('locationAddress' in b) patch.locationAddress = cleanAddress(b.locationAddress);
     const book = updateBook(db, req.params.id, patch);
     bus.emit({ type: 'books-changed' });
     return { book };
@@ -128,4 +129,20 @@ export function bookRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     return r;
   });
+}
+
+/** 지도에서 찾은 동네 이름 (카카오 좌표→주소). 모양이 다르면 거절 */
+export interface LocationAddress {
+  region: string;
+  lat: number;
+  lng: number;
+  source: 'kakao';
+  at: string;
+}
+export function cleanAddress(v: unknown): LocationAddress | null {
+  if (v === null) return null;
+  const a = v as Partial<LocationAddress> | undefined;
+  const ok = a && typeof a.region === 'string' && a.region.trim() && a.region.length <= 120 && Number.isFinite(a.lat) && Number.isFinite(a.lng) && Math.abs(a.lat!) <= 90 && Math.abs(a.lng!) <= 180;
+  if (!ok) throw new UserError('위치 정보 형식이 올바르지 않습니다');
+  return { region: a.region!.trim(), lat: a.lat!, lng: a.lng!, source: 'kakao', at: typeof a.at === 'string' ? a.at : new Date().toISOString() };
 }
