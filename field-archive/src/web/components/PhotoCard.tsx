@@ -1,103 +1,121 @@
 import { memo } from 'react';
 import { fileUrl, type Photo } from '../lib/api';
 import { extOf, failureInfo, shotTime } from '../lib/format';
+import { kindLabel, pad, trackStatus } from '../lib/records';
 import { useUi } from '../lib/store';
 import type { UploadItem } from '../lib/uploads';
-import { IconLink } from './Icons';
-import { TagChips } from './TagChips';
-
-export const idx = (n: number) => String(n).padStart(3, '0');
 
 interface Props {
   photo: Photo;
-  bookLabel?: string;
-  paired?: boolean;
   /** 격자 안 순번 (001, 002 …) */
-  index?: number;
+  index: number;
+  /** 사진 분야가 아직 없을 때 쓸 레코드 분야 */
+  recordDomain?: string | null;
+  /** 모든 트랙 화면에서 어느 레코드 사진인지 */
+  recordLabel?: string;
+  paired?: boolean;
+  onSelect: (id: string) => void;
 }
 
-/** 사진 카드: 썸네일 + 제목 + 다홍 태그 칩 + 분석 상태 */
-export const PhotoCard = memo(function PhotoCard({ photo, bookLabel, paired, index }: Props) {
-  const open = useUi((s) => s.openPhoto);
+const Brackets = () => (
+  <>
+    <span className="bracket tl" />
+    <span className="bracket tr" />
+    <span className="bracket bl" />
+    <span className="bracket br" />
+  </>
+);
+
+/** 트랙 카드 (시안의 photo-card): 사진 + 모서리 브래킷 + 번호·분야 + 분석 중이면 타겟 상자·스캔선·AI ANALYZING */
+export const TrackCard = memo(function TrackCard({ photo, index, recordDomain, recordLabel, paired, onSelect }: Props) {
   const selected = useUi((s) => s.openPhotoId === photo.id);
+  const fresh = useUi((s) => photo.id in s.justDone);
   const st = photo.analysisStatus;
   const fail = st === 'failed' ? failureInfo(photo) : null;
+  const tags = [...photo.tags, ...photo.extraTags];
+  const sub = [recordLabel, tags.length ? tags.slice(0, 4).join(' · ') : shotTime(photo.capturedAt) || photo.filename].filter(Boolean).join(' / ');
   return (
-    <button type="button" className={`pcard ${st}${selected ? ' selected' : ''}`} onClick={() => open(photo.id)} data-photo={photo.filename}>
-      <div className="img">
-        <img src={fileUrl(photo.thumbKey)} alt="" loading="lazy" decoding="async" />
-        {st === 'pending' && <span className="state-pill">QUEUED</span>}
-        {st === 'processing' && (
-          <span className="state-pill">
-            <span className="spinner" style={{ width: 10, height: 10, borderWidth: 1.5 }} />
-            ANALYZING
+    <article
+      className={`photo-card ${st}${selected ? ' selected' : ''}${fresh ? ' fresh' : ''}`}
+      tabIndex={0}
+      role="button"
+      aria-label={`Inspect ${photo.title || photo.filename}`}
+      aria-pressed={selected}
+      data-photo={photo.filename}
+      onClick={() => onSelect(photo.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(photo.id);
+        }
+      }}
+    >
+      <img src={fileUrl(photo.thumbKey)} alt={photo.title || photo.filename} loading="lazy" decoding="async" />
+      <Brackets />
+      <span className="photo-no">{pad(index)}</span>
+      <span className="photo-kind">{kindLabel(photo.domain ?? recordDomain)}</span>
+      {st === 'processing' && (
+        <>
+          <span className="target-box" />
+          <span className="target-label">OBJECT / {pad(index, 2)}</span>
+          <span className="scan-overlay" />
+          <span className="analysis-stamp">
+            <i />
+            AI ANALYZING
           </span>
-        )}
-        {fail && (
-          <span className="state-pill failed" title={fail.hint}>
-            FAIL · {fail.label}
-          </span>
-        )}
-        {photo.edited && st === 'done' && <span className="state-pill edited">EDITED</span>}
-        {(st === 'processing' || st === 'done') && (
-          <span className="bbox" aria-hidden>
-            <b>{photo.tags[0] ?? photo.extraTags[0] ?? 'OBJECT'}</b>
-          </span>
-        )}
-      </div>
-      {index !== undefined && <span className="idx">{idx(index)}</span>}
-      <div className="body">
-        {bookLabel && <div className="book-label">{bookLabel}</div>}
-        {st === 'done' || photo.title ? (
-          <div className={`ptitle${photo.title ? '' : ' none'}`}>{photo.title || 'UNTITLED'}</div>
-        ) : (
-          <div style={{ display: 'grid', gap: 6, paddingTop: 2 }}>
-            <div className="skeleton-line" style={{ width: '82%' }} />
-            <div className="skeleton-line" style={{ width: '54%' }} />
-          </div>
-        )}
-        {(photo.tags.length > 0 || photo.extraTags.length > 0) && <TagChips photoId={photo.id} tags={photo.tags} extra={photo.extraTags} max={5} />}
-        <div className="pmeta">
-          <span>{shotTime(photo.capturedAt) || photo.filename}</span>
-          {paired && (
-            <span className="pair" title="작품-캡션 짝">
-              <IconLink /> CAPTION
-            </span>
-          )}
+        </>
+      )}
+      {st === 'pending' && (
+        <span className="analysis-stamp queued">
+          <i />
+          QUEUED
+        </span>
+      )}
+      {fail && (
+        <span className="analysis-stamp" title={fail.hint}>
+          FAIL / {fail.label}
+        </span>
+      )}
+      <div className="photo-caption">
+        <div>
+          <strong>{photo.title || (st === 'done' ? 'UNTITLED' : photo.filename)}</strong>
+          <small>
+            {paired && <span className="pair-mark">⛓ CAPTION / </span>}
+            {sub}
+          </small>
         </div>
+        <span className="photo-status">{trackStatus(photo)}</span>
       </div>
-    </button>
+    </article>
   );
 });
 
-/** 아직 올리는 중인 사진 카드 (HEIC 는 이름과 날짜만, JPG 는 미리보기) */
+/** 아직 올리는 중인 사진 (JPG 는 미리보기, HEIC 는 맥이 바꿔 줄 때까지 이름과 날짜) */
 export function UploadCard({ item }: { item: UploadItem }) {
+  const t = item.capturedAt;
   return (
-    <div className="pcard pending" data-upload={item.name}>
-      <div className="img">
-        {item.previewUrl ? (
-          <img src={item.previewUrl} alt="" />
-        ) : (
-          <div className="ph">
-            <div>
-              <span className="ext">{extOf(item.name) || 'FILE'}</span>
-              <div>CONVERTING…</div>
-            </div>
-          </div>
-        )}
-        <span className="state-pill">
-          {item.status === 'uploading' && <span className="spinner" style={{ width: 10, height: 10, borderWidth: 1.5 }} />}
-          {item.status === 'uploading' ? 'UPLOADING' : 'WAITING'}
-        </span>
-      </div>
-      <div className="body">
-        <div className="ptitle none">{item.name}</div>
-        <div className="pmeta">
-          {item.capturedAt
-            ? `${item.capturedAt.getMonth() + 1}월 ${item.capturedAt.getDate()}일 ${String(item.capturedAt.getHours()).padStart(2, '0')}:${String(item.capturedAt.getMinutes()).padStart(2, '0')}`
-            : 'READING EXIF…'}
+    <article className="photo-card pending upload" data-upload={item.name}>
+      {item.previewUrl ? (
+        <img src={item.previewUrl} alt="" />
+      ) : (
+        <div className="photo-ph">
+          <span>{extOf(item.name) || 'FILE'}</span>
+          CONVERTING…
         </div>
+      )}
+      <Brackets />
+      <span className="photo-no">···</span>
+      <span className="analysis-stamp queued">
+        <i />
+        {item.status === 'uploading' ? 'UPLOADING' : 'WAITING'}
+      </span>
+      <div className="photo-caption">
+        <div>
+          <strong>{item.name}</strong>
+          <small>{t ? `${t.getFullYear()}.${pad(t.getMonth() + 1, 2)}.${pad(t.getDate(), 2)} / ${pad(t.getHours(), 2)}:${pad(t.getMinutes(), 2)}` : 'READING EXIF…'}</small>
+        </div>
+        <span className="photo-status">INTAKE</span>
       </div>
-    </div>
+    </article>
   );
 }

@@ -4,7 +4,7 @@
  */
 import { type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { BookDetail, LiveEvent, Photo, PhotoDetail } from './api';
+import type { BookDetail, LiveEvent, Photo, PhotoDetail, SearchResult } from './api';
 import { useUi } from './store';
 
 /** 캐시에 든 사진 하나를 바꿔 끼운다 */
@@ -16,6 +16,10 @@ export function putPhoto(qc: QueryClient, photo: Photo) {
     return { ...d, photos };
   });
   qc.setQueryData<PhotoDetail>(['photo', photo.id], (d) => (d ? { ...d, photo } : d));
+  // 모든 트랙 · 검색 결과 화면에 떠 있는 같은 사진도 바로 바꾼다
+  qc.setQueriesData<SearchResult>({ queryKey: ['search'] }, (d) =>
+    d && d.items.some((p) => p.id === photo.id) ? { ...d, items: d.items.map((p) => (p.id === photo.id ? photo : p)) } : d,
+  );
 }
 
 function patchStatus(qc: QueryClient, bookId: string, photoId: string, patch: Partial<Photo>) {
@@ -23,6 +27,9 @@ function patchStatus(qc: QueryClient, bookId: string, photoId: string, patch: Pa
     d ? { ...d, photos: d.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)) } : d,
   );
   qc.setQueryData<PhotoDetail>(['photo', photoId], (d) => (d ? { ...d, photo: { ...d.photo, ...patch } } : d));
+  qc.setQueriesData<SearchResult>({ queryKey: ['search'] }, (d) =>
+    d && d.items.some((p) => p.id === photoId) ? { ...d, items: d.items.map((p) => (p.id === photoId ? { ...p, ...patch } : p)) } : d,
+  );
 }
 
 const refreshLists = (qc: QueryClient) => {
@@ -39,6 +46,8 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       return;
     case 'photo-added':
       putPhoto(qc, e.photo);
+      void qc.invalidateQueries({ queryKey: ['state'] }); // 위쪽 진행 막대의 전체 장수
+      void qc.invalidateQueries({ queryKey: ['search'] });
       return;
     case 'photo-updated':
       putPhoto(qc, e.photo);

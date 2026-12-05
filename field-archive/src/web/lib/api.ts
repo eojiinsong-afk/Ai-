@@ -61,6 +61,7 @@ export interface SearchParams {
   tags: string[];
   domain: Domain | null;
   bookId: string | null;
+  limit?: number;
 }
 
 export const api = {
@@ -94,6 +95,7 @@ export const api = {
     if (p.tags.length) qs.set('tags', p.tags.join(','));
     if (p.domain) qs.set('domain', p.domain);
     if (p.bookId) qs.set('bookId', p.bookId);
+    if (p.limit) qs.set('limit', String(p.limit));
     return call<SearchResult>('GET', `/api/search?${qs}`);
   },
   tags: (opts: { domain?: Domain | null; bookId?: string | null } = {}) => {

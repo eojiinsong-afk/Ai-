@@ -1,24 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { LaserCursor } from './components/Laser';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
-import { PhotoPanel } from './components/PhotoPanel';
-import { Room } from './components/Room';
-import { TopBar } from './components/TopBar';
+import { SystemFooter, TopBar } from './components/Shell';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
 import { groupDropped } from './lib/folder-drop';
 import { putPhoto, useLive } from './lib/live';
 import { useRoute } from './lib/router';
-import { searchActive, showError, useUi } from './lib/store';
+import { showError, useUi } from './lib/store';
 import { onUploaded, releasePreview, useUploads } from './lib/uploads';
-import { BookDetail } from './views/BookDetail';
-import { Library } from './views/Library';
-import { SearchView } from './views/SearchView';
+import { Crate } from './views/Crate';
+import { MapView } from './views/MapView';
+import { Tracks } from './views/Tracks';
 
 export function App() {
   const qc = useQueryClient();
   const route = useRoute();
-  const searching = useUi((s) => searchActive(s));
   useLive(qc);
 
   // 올린 사진은 올리기 카드에서 진짜 사진 카드로 바꿔 끼운다
@@ -36,7 +34,7 @@ export function App() {
     };
   }, [qc]);
 
-  // 책 화면에 있으면 검색은 그 책 안에서 (배지로 풀 수 있음)
+  // 레코드 화면에 있으면 검색은 그 레코드 안에서 (IN: … × 로 풀 수 있음)
   const bookId = route.name === 'book' ? route.id : null;
   useEffect(() => useUi.getState().setScope(bookId), [bookId]);
 
@@ -52,20 +50,22 @@ export function App() {
   });
 
   return (
-    <div className="app">
-      <Room />
+    <>
       <TopBar />
-      <main className="main">{searching ? <SearchView /> : route.name === 'book' ? <BookDetail id={route.id} /> : <Library />}</main>
-      <PhotoPanel />
+      <main className="app-shell">
+        {route.name === 'library' ? <Crate /> : route.name === 'map' ? <MapView /> : <Tracks recordId={bookId} />}
+        <SystemFooter />
+      </main>
+      <LaserCursor />
       <ConfirmModal />
       <Toasts />
       {dragging &&
         (bookId ? (
-          <DropOverlay label="DROP TO ADD" sub="이 책에 바로 들어갑니다" />
+          <DropOverlay label="DROP TO ADD TRACKS" sub="이 레코드에 바로 들어갑니다" />
         ) : (
-          <DropOverlay label="DROP YOUR PHOTOS" sub="YYYY.MM_TITLE · 폴더 하나 = 책 한 권" />
+          <DropOverlay label="DROP YOUR PHOTOS" sub="(YYYY.MM_TITLE) · 폴더 하나 = 레코드 한 장" />
         ))}
-    </div>
+    </>
   );
 }
 

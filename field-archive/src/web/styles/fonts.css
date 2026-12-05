@@ -1,0 +1,17 @@
+/* 글꼴 — 시안과 같은 세 가지를 이 폴더(node_modules) 안의 파일로만 쓴다. 인터넷이 없어도 깨지지 않음 (모두 OFL 무료 글꼴)
+ *  Orbitron         큰 영문 제목·번호
+ *  IBM Plex Mono    라벨·버튼·표
+ *  IBM Plex Sans KR 한글 */
+@import '@fontsource/orbitron/400.css';
+@import '@fontsource/orbitron/500.css';
+@import '@fontsource/orbitron/600.css';
+@import '@fontsource/orbitron/700.css';
+@import '@fontsource/orbitron/800.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+@import '@fontsource/ibm-plex-mono/700.css';
+@import '@fontsource/ibm-plex-sans-kr/400.css';
+@import '@fontsource/ibm-plex-sans-kr/500.css';
+@import '@fontsource/ibm-plex-sans-kr/600.css';
+@import '@fontsource/ibm-plex-sans-kr/700.css';
