@@ -10,6 +10,7 @@ import { createBookForLoose, dropOnLibrary, groupsFromPicked } from '../lib/drop
 import { useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
 import { pad, sortRecords } from '../lib/records';
 import { go } from '../lib/router';
+import { useTray } from '../lib/tray-store';
 import { showError, useUi } from '../lib/store';
 
 const DOMAINS: ReadonlyArray<[CrateDomain, string]> = [
@@ -184,7 +185,22 @@ function CrateEntry({ book, no, lat }: { book: BookSummary; no: string; lat: num
             {book.visitYm ?? '----.--'}_{book.title}
           </strong>
         </span>
-        <span className="open-record">OPEN ↗</span>
+        <span className="entry-tools">
+          <button
+            type="button"
+            className="entry-tray"
+            disabled={book.photoCount === 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              void useTray.getState().addRecords([book.id]);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            title="레코드 전체 담기"
+          >
+            + TRAY
+          </button>
+          <span className="open-record">OPEN ↗</span>
+        </span>
       </div>
     </article>
   );

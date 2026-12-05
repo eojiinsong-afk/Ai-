@@ -329,3 +329,104 @@ body.laser-off .laser-line, body.laser-off .laser-coord, body.laser-off .laser-l
   .crate-years { overflow-x:auto; }
 }
 .crate-slot.divider.flipped { opacity:0 !important; }
+
+/* ================================================================
+   6단계 — 공유 트레이 (TRAY) · 담기 버튼 · PDF READY
+   ================================================================ */
+/* 사진 카드의 담기 단추: 마우스를 올리면 보이고, 담긴 사진은 늘 다홍 ✓ */
+.tray-toggle {
+  position:absolute; z-index:6; top:30px; right:8px; width:24px; height:24px; display:grid; place-items:center;
+  border:1px solid var(--paper-70); background:rgba(5,13,27,.78); color:var(--paper); cursor:pointer;
+  font:600 14px/1 var(--font-mono); opacity:0; transition:opacity var(--dur-fast), background var(--dur-fast), border-color var(--dur-fast);
+}
+.photo-card:hover .tray-toggle, .photo-card:focus-within .tray-toggle, .tray-toggle:focus-visible { opacity:1; }
+.tray-toggle:hover { border-color:var(--paper); background:var(--blue-2); }
+.photo-card.in-tray .tray-toggle { opacity:1; background:var(--signal); border-color:var(--signal); font-size:12px; }
+.photo-card.in-tray::after { content:''; position:absolute; inset:0; z-index:4; border:1px solid var(--signal); pointer-events:none; }
+@media (hover:none) { .tray-toggle { opacity:1; } }
+
+.action-btn.tray-btn { border-color:var(--signal); color:var(--paper); background:transparent; font-family:var(--font-kr); letter-spacing:0; }
+.action-btn.tray-btn:hover:not(:disabled) { background:var(--signal-dim); border-color:var(--signal); }
+.action-btn:disabled { opacity:.35; cursor:default; }
+.foot-actions button.on { color:var(--signal); }
+.search-tray { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 0; border-top:1px solid var(--paper-16); }
+.search-tray .meta-key { padding:0 10px 0 0; }
+.entry-tools { display:flex; align-items:center; gap:12px; }
+.entry-tray { border:0; padding:0; background:transparent; color:var(--paper-70); font:600 9px var(--font-mono); letter-spacing:.08em; cursor:pointer; }
+.entry-tray:hover:not(:disabled) { color:var(--signal); }
+.entry-tray:disabled { opacity:.3; cursor:default; }
+
+/* 아래 바 */
+body.tray-on .app-shell { padding-bottom:120px; }
+body.tray-on .toasts { bottom:84px; }
+.tray { position:fixed; z-index:80; left:0; right:0; bottom:0; display:flex; flex-direction:column; pointer-events:none; }
+.tray > * { pointer-events:auto; }
+.tray-scrim { position:fixed; inset:0; z-index:79; background:rgba(1,5,12,.55); animation:screen-in .15s ease both; }
+.tray-bar {
+  display:flex; align-items:center; gap:18px; height:62px; padding:0 var(--page-pad);
+  border-top:1px solid var(--signal); background:rgba(5,13,27,.97); box-shadow:0 -14px 40px rgba(0,0,0,.45);
+  animation:tray-in .3s var(--ease-snap) both;
+}
+@keyframes tray-in { from { transform:translateY(100%); } to { transform:none; } }
+.tray-label { display:flex; align-items:baseline; gap:10px; border:0; padding:0; background:transparent; color:var(--paper); cursor:pointer; white-space:nowrap; }
+.tray-label .eyebrow { color:var(--signal); font-size:8px; }
+.tray-label strong { font:700 22px/1 var(--font-display); }
+.tray-unit { color:var(--paper-48); font:9px var(--font-mono); letter-spacing:.1em; }
+.tray-mark { align-self:center; width:8px; height:8px; background:var(--signal); box-shadow:0 0 10px rgba(242,57,32,.7); }
+.tray-strip { flex:1; min-width:0; display:flex; gap:4px; overflow:hidden; justify-content:flex-end; }
+.tray-strip img { width:38px; height:38px; object-fit:cover; border:1px solid var(--paper-28); filter:saturate(.7) brightness(.85); flex:0 0 auto; animation:screen-in .25s var(--ease-out) both; }
+.tray-actions { display:flex; gap:6px; flex:0 0 auto; }
+
+/* 트레이 패널 */
+.tray-panel {
+  height:min(62vh, 620px); display:grid; grid-template-columns:300px minmax(0,1fr); grid-template-rows:minmax(0,1fr); overflow:hidden; border-top:1px solid var(--paper-28);
+  background:var(--ink-1); box-shadow:0 -20px 60px rgba(0,0,0,.5); animation:panel-up .3s var(--ease-snap) both;
+}
+@keyframes panel-up { from { transform:translateY(24px); opacity:0; } to { transform:none; opacity:1; } }
+.tray-settings { display:flex; flex-direction:column; gap:14px; padding:18px var(--page-pad) 18px; border-right:1px solid var(--paper-16); overflow:auto; }
+.tray-field { display:flex; flex-direction:column; gap:7px; }
+.tray-field .meta-key { padding:0; }
+.tray-field.wide input { width:100%; font:500 13px var(--font-kr); }
+.tray-field.wide .filter-tab { align-self:flex-start; }
+.tray-field .view-switch { align-self:flex-start; }
+.tray-estimate { margin-top:auto; padding-top:12px; border-top:1px solid var(--paper-16); font:700 15px var(--font-display); letter-spacing:.04em; }
+.tray-estimate small { display:block; margin-top:5px; color:var(--paper-48); font:8px var(--font-mono); letter-spacing:.12em; }
+.tray-groups { overflow:auto; padding:16px var(--page-pad) 18px 22px; display:flex; flex-direction:column; gap:16px; }
+.tray-group-head { display:flex; align-items:baseline; gap:12px; padding-bottom:8px; border-bottom:1px solid var(--paper-16); }
+.tray-group-head strong { font:500 13px var(--font-kr); }
+.tray-group-head .muted { font:9px var(--font-mono); letter-spacing:.08em; }
+.tray-group-tools { margin-left:auto; display:flex; gap:4px; }
+.tray-group-tools button { width:24px; height:22px; border:1px solid var(--paper-28); background:transparent; color:var(--paper-70); cursor:pointer; font:9px var(--font-mono); }
+.tray-group-tools button:hover:not(:disabled) { border-color:var(--paper); color:var(--paper); }
+.tray-group-tools button:disabled { opacity:.25; cursor:default; }
+.tray-group-tools button:last-child:hover { border-color:var(--signal); color:var(--signal); }
+.tray-thumbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:8px; padding-top:10px; }
+.tray-thumb { position:relative; aspect-ratio:1; border:1px solid var(--paper-16); cursor:grab; background:var(--ink-2); }
+.tray-thumb img { width:100%; height:100%; object-fit:cover; filter:saturate(.75) brightness(.86); pointer-events:none; }
+.tray-thumb.dragging { opacity:.35; }
+.tray-thumb.over { outline:2px solid var(--signal); outline-offset:2px; }
+.tray-thumb-no { position:absolute; top:5px; left:6px; font:600 9px var(--font-display); text-shadow:0 1px 4px #000; }
+.tray-thumb-x { position:absolute; top:4px; right:4px; width:20px; height:20px; border:1px solid var(--paper-48); background:rgba(5,13,27,.8); color:var(--paper); cursor:pointer; font:12px/1 var(--font-mono); opacity:0; transition:opacity var(--dur-fast); }
+.tray-thumb:hover .tray-thumb-x, .tray-thumb-x:focus-visible { opacity:1; }
+.tray-thumb-x:hover { background:var(--signal); border-color:var(--signal); }
+.tray-thumb-title { position:absolute; left:0; right:0; bottom:0; padding:12px 6px 5px; background:linear-gradient(transparent, rgba(1,5,12,.85)); font:9px/1.2 var(--font-kr); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* PDF READY */
+.modal.pdf-ready { width:min(560px, calc(100vw - 32px)); }
+.pdf-ready-head { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+.pdf-ready-head .eyebrow { color:var(--signal); font-size:8px; }
+.pdf-ready-stats { font:600 10px var(--font-display); letter-spacing:.06em; }
+.pdf-ready h4 { margin:14px 0 6px; font:500 18px/1.35 var(--font-kr); letter-spacing:-.02em; }
+.pdf-ready-file { padding:8px 10px; border:1px dashed var(--paper-28); color:var(--paper-70); font:10px var(--font-mono); overflow-wrap:anywhere; }
+.pdf-ready-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
+.pdf-ready-actions .action-btn { text-decoration:none; font-family:var(--font-kr); letter-spacing:.02em; }
+.pdf-ready-hint { margin:12px 0 0 !important; color:var(--paper-48) !important; font:10px/1.6 var(--font-kr) !important; }
+
+@media (max-width: 900px) {
+  .tray-panel { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); height:min(78vh, 720px); }
+  .tray-settings { max-height:42vh; }
+  .tray-settings { border-right:0; border-bottom:1px solid var(--paper-16); }
+  .tray-strip { display:none; }
+  .tray-unit { display:none; }
+}
+.tray-field .view-switch button { white-space:nowrap; padding:6px 10px; }

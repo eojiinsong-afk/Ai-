@@ -11,6 +11,7 @@ import { PROJECT_ROOT } from './config';
 import { BookNotFoundError } from './db/repo/books';
 import { DuplicatePhotoError, PhotoNotFoundError } from './db/repo/photos';
 import { bookRoutes } from './routes/books';
+import { exportRoutes, type Revealer } from './routes/exports';
 import type { AppContext } from './routes/context';
 import { UserError } from './routes/context';
 import { photoRoutes } from './routes/photos';
@@ -24,6 +25,8 @@ export interface BuildOptions {
   /** 만들어 둔 화면(web-dist)을 함께 내보낼지 (기본: 폴더가 있으면) */
   serveWeb?: boolean;
   logger?: boolean;
+  /** Finder 에서 보기 (시험에서는 가짜로 바꿔 끼운다) */
+  reveal?: Revealer;
 }
 
 const HANGUL = /[가-힣]/;
@@ -51,6 +54,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   systemRoutes(app, ctx);
   bookRoutes(app, ctx);
   photoRoutes(app, ctx);
+  exportRoutes(app, ctx, opts.reveal);
 
   // 저장된 사진·썸네일 (data 폴더 밖은 열 수 없음)
   for (const sub of ['images', 'thumbs'] as const) {

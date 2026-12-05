@@ -5,6 +5,7 @@ import { useCratePrefs } from '../lib/crate-prefs';
 import { latDms } from '../lib/geo';
 import { domainWord, pad } from '../lib/records';
 import { go } from '../lib/router';
+import { useTray } from '../lib/tray-store';
 import { Jacket } from './Jacket';
 
 interface Props {
@@ -261,6 +262,9 @@ function Readout({ book, no, lat, index, total, onStep, onOpen }: { book: BookSu
       <button type="button" className="action-btn primary readout-open" onClick={onOpen}>
         <span className="mini-cross" />
         OPEN RECORD ↗
+      </button>
+      <button type="button" className="action-btn tray-btn readout-open" onClick={() => void useTray.getState().addRecords([book.id])} disabled={book.photoCount === 0}>
+        + 레코드 전체 담기
       </button>
       <p className="readout-hint">WHEEL · DRAG · ← → TO FLIP / ENTER TO OPEN</p>
     </aside>

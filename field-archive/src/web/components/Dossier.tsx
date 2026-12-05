@@ -7,6 +7,7 @@ import { putPhoto } from '../lib/live';
 import { domainWord, pad, stamp, trackStatus } from '../lib/records';
 import { bookHref } from '../lib/router';
 import { showError, useUi } from '../lib/store';
+import { useTray } from '../lib/tray-store';
 
 const SHOT_TYPES = ['작품', '작품캡션', '전시서문·월텍스트', '기타 기록', '전시공간'];
 
@@ -260,6 +261,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
         <span>AI VISION / {state?.ai.model?.toUpperCase() ?? 'LOCAL'}</span>
         <span className="foot-actions">
           <span>{trackStatus(photo)}</span>
+          <TrayButton photo={photo} />
           <button type="button" onClick={() => void reanalyze()} disabled={st === 'pending' || st === 'processing'}>
             ↻ RE-ANALYZE
           </button>
@@ -450,5 +452,15 @@ function CaptionSection({ data, onChange }: { data: PhotoDetail; onChange: (p: P
         </div>
       )}
     </div>
+  );
+}
+
+/** 조사서 아래: 이 사진을 공유 트레이에 담기 / 빼기 */
+function TrayButton({ photo }: { photo: Photo }) {
+  const inTray = useTray((s) => s.entries.some((e) => e.id === photo.id));
+  return (
+    <button type="button" className={inTray ? 'on' : ''} onClick={() => useTray.getState().toggle(photo)}>
+      {inTray ? '✓ IN TRAY' : '+ TRAY'}
+    </button>
   );
 }

@@ -9,6 +9,7 @@ import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/que
 import { filterTracks, pad, type TrackFilter } from '../lib/records';
 import { go } from '../lib/router';
 import { searchActive, showError, useUi } from '../lib/store';
+import { useTray } from '../lib/tray-store';
 import { useUploads } from '../lib/uploads';
 
 const FILTERS: Array<[TrackFilter, string]> = [
@@ -94,7 +95,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
       />
 
       {recordId && bookQ.data && <RecordStrip data={bookQ.data} no={recordNo} />}
-      {searching && <SearchStrip total={searchQ.data?.total ?? null} termTags={searchQ.data?.termTags ?? []} fetching={searchQ.isFetching} recordTitle={scope ? (books.get(scope)?.title ?? 'THIS RECORD') : null} />}
+      {searching && <SearchStrip items={searchQ.data?.items ?? []} books={books} total={searchQ.data?.total ?? null} termTags={searchQ.data?.termTags ?? []} fetching={searchQ.isFetching} recordTitle={scope ? (books.get(scope)?.title ?? 'THIS RECORD') : null} />}
 
       <div className="tracks-layout">
         <div className="tracks-main">
@@ -274,6 +275,9 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
               RETRY {pad(counts.failed, 2)} FAILED
             </button>
           )}
+          <button type="button" className="action-btn tray-btn" onClick={() => void useTray.getState().addRecords([id])} disabled={total === 0}>
+            + 레코드 전체 담기
+          </button>
           <button type="button" className="action-btn primary" onClick={() => fileInput.current?.click()}>
             <span className="mini-cross" />
             ADD TRACKS
@@ -397,7 +401,7 @@ function EditableTitle({ book, onSaved }: { book: Book; onSaved: () => void }) {
 }
 
 /** 검색 줄: 검색어 → 태그로 알아들은 말, 태그 겹쳐 찾기, 레코드 안에서만 찾기 */
-function SearchStrip({ total, termTags, fetching, recordTitle }: { total: number | null; termTags: Array<{ term: string; tag: string | null }>; fetching: boolean; recordTitle: string | null }) {
+function SearchStrip({ items, books, total, termTags, fetching, recordTitle }: { items: Photo[]; books: Map<string, { photoCount: number }>; total: number | null; termTags: Array<{ term: string; tag: string | null }>; fetching: boolean; recordTitle: string | null }) {
   const q = useUi((s) => s.q);
   const tags = useUi((s) => s.tags);
   const domain = useUi((s) => s.domain);
@@ -425,6 +429,7 @@ function SearchStrip({ total, termTags, fetching, recordTitle }: { total: number
           </button>
         )}
       </div>
+      {items.length > 0 && <SearchTrayActions items={items} books={books} words={[...splitWords(q), ...tags]} />}
       <div className="tag-filter">
         <span className="meta-key">TAGS</span>
         <div className="tag-list">
@@ -440,6 +445,26 @@ function SearchStrip({ total, termTags, fetching, recordTitle }: { total: number
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+const splitWords = (q: string) => q.split(/[\s,]+/u).map((w) => w.replace(/^["'#]+|["']+$/gu, '').trim()).filter(Boolean);
+
+/** 검색 결과 → 공유 트레이: 결과 사진만 / 그 사진들이 속한 레코드 전체 */
+function SearchTrayActions({ items, books, words }: { items: Photo[]; books: Map<string, { photoCount: number }>; words: string[] }) {
+  const recordIds = [...new Set(items.map((p) => p.bookId))];
+  const recordPhotos = recordIds.reduce((n, id) => n + (books.get(id)?.photoCount ?? 0), 0);
+  const tray = useTray.getState();
+  return (
+    <div className="search-tray">
+      <span className="meta-key">SHARE</span>
+      <button type="button" className="action-btn tray-btn" onClick={() => tray.addPhotos(items, words)}>
+        + 결과 {items.length}장 담기
+      </button>
+      <button type="button" className="action-btn tray-btn" onClick={() => void tray.addRecords(recordIds, words)}>
+        + 해당 레코드 전체 담기 ({recordIds.length}개 프로젝트 · {recordPhotos}장)
+      </button>
     </div>
   );
 }

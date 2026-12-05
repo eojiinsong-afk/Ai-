@@ -3,6 +3,7 @@ import { fileUrl, type Photo } from '../lib/api';
 import { extOf, failureInfo, shotTime } from '../lib/format';
 import { kindLabel, pad, trackStatus } from '../lib/records';
 import { useUi } from '../lib/store';
+import { useTray } from '../lib/tray-store';
 import type { UploadItem } from '../lib/uploads';
 
 interface Props {
@@ -30,13 +31,14 @@ const Brackets = () => (
 export const TrackCard = memo(function TrackCard({ photo, index, recordDomain, recordLabel, paired, onSelect }: Props) {
   const selected = useUi((s) => s.openPhotoId === photo.id);
   const fresh = useUi((s) => photo.id in s.justDone);
+  const inTray = useTray((s) => s.entries.some((e) => e.id === photo.id));
   const st = photo.analysisStatus;
   const fail = st === 'failed' ? failureInfo(photo) : null;
   const tags = [...photo.tags, ...photo.extraTags];
   const sub = [recordLabel, tags.length ? tags.slice(0, 4).join(' · ') : shotTime(photo.capturedAt) || photo.filename].filter(Boolean).join(' / ');
   return (
     <article
-      className={`photo-card ${st}${selected ? ' selected' : ''}${fresh ? ' fresh' : ''}`}
+      className={`photo-card ${st}${selected ? ' selected' : ''}${fresh ? ' fresh' : ''}${inTray ? ' in-tray' : ''}`}
       tabIndex={0}
       role="button"
       aria-label={`Inspect ${photo.title || photo.filename}`}
@@ -56,6 +58,20 @@ export const TrackCard = memo(function TrackCard({ photo, index, recordDomain, r
       <Brackets />
       <span className="photo-no">{pad(index)}</span>
       <span className="photo-kind">{kindLabel(photo.domain ?? recordDomain)}</span>
+      <button
+        type="button"
+        className="tray-toggle"
+        aria-pressed={inTray}
+        aria-label={inTray ? '트레이에서 빼기' : '트레이에 담기'}
+        title={inTray ? '트레이에서 빼기' : '트레이에 담기'}
+        onClick={(e) => {
+          e.stopPropagation();
+          useTray.getState().toggle(photo);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        {inTray ? '✓' : '+'}
+      </button>
       {st === 'processing' && (
         <>
           <span className="target-box" />

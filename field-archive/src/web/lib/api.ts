@@ -108,6 +108,12 @@ export const api = {
   addWord: (word: string, domain: Domain) =>
     call<{ result: { status: 'added' | 'exists'; tag: string }; promoted: number }>('POST', '/api/vocab', { word, domain }),
 
+  /** 공유 PDF 만들기 (data/exports 에 저장) */
+  makeExport: (input: { photoIds: string[]; title: string; keywords: string[]; perPage: 1 | 2 | 4; theme: 'light' | 'dark' }) =>
+    call<{ file: string; url: string; bytes: number; pages: number; records: number; tracks: number; title: string; missing: string[] }>('POST', '/api/exports', input),
+  /** 맥 Finder 에서 그 PDF 를 골라 보여 주기 */
+  revealExport: (file: string) => call<{ ok: true }>('POST', `/api/exports/${encodeURIComponent(file)}/reveal`),
+
   /** 사진 한 장 올리기 */
   upload: async (bookId: string, file: File, signal?: AbortSignal): Promise<IngestResult> => {
     const form = new FormData();

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LaserCursor } from './components/Laser';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
 import { SystemFooter, TopBar } from './components/Shell';
+import { Tray } from './components/Tray';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
 import { groupDropped } from './lib/folder-drop';
@@ -56,6 +57,7 @@ export function App() {
         {route.name === 'library' ? <Crate /> : route.name === 'map' ? <MapView /> : <Tracks recordId={bookId} />}
         <SystemFooter />
       </main>
+      <Tray />
       <LaserCursor />
       <ConfirmModal />
       <Toasts />

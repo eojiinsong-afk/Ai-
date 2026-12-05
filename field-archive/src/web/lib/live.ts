@@ -6,6 +6,7 @@ import { type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { BookDetail, LiveEvent, Photo, PhotoDetail, SearchResult } from './api';
 import { useUi } from './store';
+import { useTray } from './tray-store';
 
 /** 캐시에 든 사진 하나를 바꿔 끼운다 */
 export function putPhoto(qc: QueryClient, photo: Photo) {
@@ -51,12 +52,14 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       return;
     case 'photo-updated':
       putPhoto(qc, e.photo);
+      useTray.getState().patch(e.photo);
       void qc.invalidateQueries({ queryKey: ['search'] });
       void qc.invalidateQueries({ queryKey: ['tags'] });
       return;
     case 'photo-deleted':
       qc.setQueryData<BookDetail>(['book', e.bookId], (d) => (d ? { ...d, photos: d.photos.filter((p) => p.id !== e.photoId) } : d));
       if (ui.openPhotoId === e.photoId) ui.openPhoto(null);
+      useTray.getState().prune((t) => t.id !== e.photoId);
       refreshLists(qc);
       return;
     case 'books-changed':
