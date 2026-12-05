@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { PhotoCard } from '../components/PhotoCard';
 import { api } from '../lib/api';
+import { domainLabel } from '../lib/format';
 import { useUi } from '../lib/store';
 
 /** 통합 검색 결과: 검색어 + 태그 겹쳐 찾기 + 분야 */
@@ -27,23 +28,23 @@ export function SearchView() {
     <>
       <div className="filters glass">
         <div className="row">
-          <span className="label">분야</span>
+          <span className="label">DOMAIN</span>
           <div className="seg">
             {([null, '건축', '전시'] as const).map((d) => (
               <button key={d ?? 'all'} type="button" className={domain === d ? 'on' : ''} onClick={() => setDomain(d)}>
-                {d ?? '전체'}
+                {d ? domainLabel(d) : 'ALL'}
               </button>
             ))}
           </div>
           {scope && (
             <button type="button" className="chip ghost on" onClick={() => setScope(null)}>
-              {bookName.get(scope) ?? '이 책'}에서만 ×
+              IN: {bookName.get(scope) ?? 'THIS BOOK'} ×
             </button>
           )}
         </div>
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <span className="label" style={{ paddingTop: 2 }}>
-            태그
+            TAGS
           </span>
           <div className="chips" style={{ flex: 1 }}>
             {tags.map((t) => (
@@ -63,14 +64,15 @@ export function SearchView() {
       </div>
 
       <div className="result-head">
-        <h2>{q.trim() ? `‘${q.trim()}’ 검색 결과` : '태그로 찾기'}</h2>
-        <span className="faint">{data ? `${data.total.toLocaleString()}장` : ''}</span>
+        <h2>{q.trim() ? 'RESULTS' : 'TAG FILTER'}</h2>
+        {q.trim() && <span style={{ fontWeight: 700 }}>‘{q.trim()}’</span>}
+        <span className="faint">{data ? `${data.total.toLocaleString()} PHOTOS` : ''}</span>
         {isFetching && <span className="spinner" />}
         {termTags.length > 0 && (
           <span className="faint" style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             {termTags.map((t) => (
               <span key={t.term}>
-                ‘{t.term}’ → <b style={{ color: '#fff' }}>{t.tag}</b> 태그 포함
+                ‘{t.term}’ → <b style={{ color: '#fff' }}>{t.tag}</b>
               </span>
             ))}
           </span>
@@ -79,7 +81,7 @@ export function SearchView() {
 
       {data && data.total === 0 ? (
         <div className="empty-state glass">
-          <b>찾는 사진이 없습니다</b>
+          <b className="num">NO MATCH</b>
           다른 말로 찾아보거나 태그·분야 조건을 빼 보세요.
         </div>
       ) : (

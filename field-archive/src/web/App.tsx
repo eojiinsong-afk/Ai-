@@ -61,9 +61,9 @@ export function App() {
       <Toasts />
       {dragging &&
         (bookId ? (
-          <DropOverlay label="이 책에 사진 넣기" sub="놓으면 바로 올리고, AI 가 한 장씩 태그를 붙입니다" />
+          <DropOverlay label="DROP TO ADD" sub="이 책에 바로 들어갑니다" />
         ) : (
-          <DropOverlay label="놓으면 책이 됩니다" sub="폴더 하나 = 책 한 권 · 사진만 놓으면 책 이름을 물어봅니다" />
+          <DropOverlay label="DROP YOUR PHOTOS" sub="YYYY.MM_TITLE · 폴더 하나 = 책 한 권" />
         ))}
     </div>
   );

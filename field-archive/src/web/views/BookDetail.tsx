@@ -4,6 +4,7 @@ import { IconBack, IconRefresh, IconTrash } from '../components/Icons';
 import { PhotoCard, UploadCard } from '../components/PhotoCard';
 import { api, type Book, type Domain } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
+import { domainLabel } from '../lib/format';
 import { go } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useUploads } from '../lib/uploads';
@@ -20,8 +21,8 @@ export function BookDetail({ id }: { id: string }) {
   if (error || !data)
     return (
       <div className="empty-state glass">
-        <b>책을 찾을 수 없습니다</b>
-        <a href="#/">서재로 돌아가기</a>
+        <b className="num">NOT FOUND</b>
+        <a href="#/">← LIBRARY</a>
       </div>
     );
 
@@ -113,10 +114,10 @@ export function BookDetail({ id }: { id: string }) {
     <>
       <div className="crumbs">
         <a href="#/">
-          <IconBack /> 서재
+          <IconBack /> LIBRARY
         </a>
         <span>/</span>
-        <span>{book.category}</span>
+        <span>{domainLabel(book.category)}</span>
       </div>
 
       <div className="book-head">
@@ -126,14 +127,14 @@ export function BookDetail({ id }: { id: string }) {
             <div className="seg" role="radiogroup" aria-label="분야">
               {(['건축', '전시'] as const).map((c) => (
                 <button key={c} type="button" className={book.category === c ? 'on' : ''} onClick={() => void changeCategory(c)} role="radio" aria-checked={book.category === c}>
-                  {c}
+                  {domainLabel(c)}
                 </button>
               ))}
             </div>
-            <span>사진 {total}장</span>
-            {counts.pending + counts.processing > 0 && <span style={{ color: '#ffb3a8' }}>분석 {counts.pending + counts.processing}장 남음</span>}
-            {data.pairs.length > 0 && <span>작품-캡션 짝 {data.pairs.length}</span>}
-            {data.editedCount > 0 && <span className="faint">고친 사진 {data.editedCount}</span>}
+            <span>{total} PHOTOS</span>
+            {counts.pending + counts.processing > 0 && <span style={{ color: '#ffb3a8' }}>{counts.pending + counts.processing} LEFT</span>}
+            {data.pairs.length > 0 && <span>{data.pairs.length} CAPTION PAIRS</span>}
+            {data.editedCount > 0 && <span className="faint">{data.editedCount} EDITED</span>}
           </div>
         </div>
         <div className="tools">
@@ -151,11 +152,11 @@ export function BookDetail({ id }: { id: string }) {
                 }
               }}
             >
-              <IconRefresh /> 실패 {counts.failed}장 재시도
+              <IconRefresh /> RETRY {counts.failed} FAILED
             </button>
           )}
           <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
-            사진 추가
+            ADD PHOTOS
           </button>
           <button type="button" className="btn ghost" onClick={() => void reanalyzeAll('button')} disabled={total === 0} title="모두 다시 분석">
             <IconRefresh />
@@ -187,19 +188,19 @@ export function BookDetail({ id }: { id: string }) {
         <div className="upload-note">
           {active.length > 0 && (
             <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-              <span className="spinner" /> 올리는 중 {active.length}장
+              <span className="spinner" /> UPLOADING {active.length}
             </span>
           )}
-          {dup.length > 0 && <span title={dup.map((d) => `${d.name}: ${d.message}`).join('\n')}>이미 있는 사진 {dup.length}장은 건너뜀</span>}
-          {skipped.length > 0 && <span title={skipped.map((d) => `${d.name}: ${d.message}`).join('\n')}>사진이 아닌 파일 {skipped.length}개 건너뜀</span>}
+          {dup.length > 0 && <span title={dup.map((d) => `${d.name}: ${d.message}`).join('\n')}>{dup.length} DUPLICATES SKIPPED</span>}
+          {skipped.length > 0 && <span title={skipped.map((d) => `${d.name}: ${d.message}`).join('\n')}>{skipped.length} NON-PHOTOS SKIPPED</span>}
           {failedUp.length > 0 && (
             <span style={{ color: '#ffb3a8' }} title={failedUp.map((d) => `${d.name}: ${d.message}`).join('\n')}>
-              올리지 못한 파일 {failedUp.length}개 — {failedUp[0]!.message}
+              {failedUp.length} FAILED — {failedUp[0]!.message}
             </span>
           )}
           {active.length === 0 && (
             <button type="button" className="btn ghost sm" onClick={() => clearFinished(id)}>
-              닫기
+              CLOSE
             </button>
           )}
         </div>
@@ -207,8 +208,8 @@ export function BookDetail({ id }: { id: string }) {
 
       {total === 0 && active.length === 0 ? (
         <div className="empty-state glass">
-          <b>아직 사진이 없습니다</b>
-          사진이나 폴더를 이 창에 끌어다 놓으면 이 책에 바로 들어갑니다.
+          <b className="num">EMPTY</b>
+          사진이나 폴더를 끌어다 놓으면 이 책에 바로 들어갑니다.
         </div>
       ) : (
         <div className="grid">
@@ -264,10 +265,10 @@ function EditableTitle({ book, onSaved }: { book: Book; onSaved: () => void }) {
       <input className="field title-input" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="책 이름" />
       <input className="field" style={{ width: 120 }} value={ym} placeholder="2026.03" onChange={(e) => setYm(e.target.value)} aria-label="방문 연월" />
       <button type="submit" className="btn primary">
-        저장
+        SAVE
       </button>
       <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
-        취소
+        CANCEL
       </button>
     </form>
   );

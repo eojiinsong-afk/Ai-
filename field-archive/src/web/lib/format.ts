@@ -28,3 +28,6 @@ export function bytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))}KB`;
   return `${(n / 1024 / 1024).toFixed(1)}MB`;
 }
+
+/** 분야를 화면 라벨로: 건축 → ARCH, 전시 → EXHIBIT */
+export const domainLabel = (d: string | null | undefined) => (d === '전시' ? 'EXHIBIT' : d === '건축' ? 'ARCH' : '—');

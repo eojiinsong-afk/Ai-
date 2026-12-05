@@ -64,7 +64,7 @@ function SearchBox() {
       <input
         ref={input}
         className="field"
-        placeholder="검색 — 장소, 작가, 태그, 사진 속 글자 (⌘K)"
+        placeholder="SEARCH — 장소·작가·태그·글자   ⌘K"
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -100,8 +100,8 @@ function QueueStatus() {
   return (
     <span className="badge" title="AI 가 사진을 한 장씩 분석하고 있습니다">
       <span className="dot busy" />
-      분석 중 <span className="mono faint" style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.filename}</span>
-      {a.remaining > 1 && <span className="faint">남은 {a.remaining - 1}장</span>}
+      ANALYZING <span className="faint" style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', textTransform: 'none' }}>{a.filename}</span>
+      {a.remaining > 1 && <span className="faint">{a.remaining - 1} LEFT</span>}
     </span>
   );
 }
@@ -125,18 +125,18 @@ function AiBadge() {
   const ok = ai && (ai.state === 'ready' || ai.state === 'loaded');
   const dot = !ai ? '' : paused || !ok ? 'bad' : ai.loaded ? 'ok' : 'warn';
   const label = !ai
-    ? 'AI 확인 중'
+    ? 'AI …'
     : paused
-      ? '분석 멈춤'
+      ? 'AI PAUSED'
       : ai.state === 'not_running'
-        ? 'Ollama 꺼짐'
+        ? 'OLLAMA OFF'
         : ai.state === 'model_missing'
-          ? '모델 없음'
+          ? 'NO MODEL'
           : ai.state === 'error'
-            ? 'AI 오류'
+            ? 'AI ERROR'
             : ai.loaded
-              ? 'AI 준비됨'
-              : 'AI 대기';
+              ? 'AI READY'
+              : 'AI STANDBY';
   const failed = data?.counts.failed ?? 0;
 
   const run = async (fn: () => Promise<unknown>, done: string) => {
@@ -157,7 +157,7 @@ function AiBadge() {
       <button type="button" className="badge" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className={`dot ${dot}`} />
         {label}
-        {failed > 0 && <span className="chip" style={{ height: 18, padding: '0 6px', fontSize: 11 }}>실패 {failed}</span>}
+        {failed > 0 && <span className="chip" style={{ height: 18, padding: '0 6px', fontSize: 11 }}>FAIL {failed}</span>}
       </button>
       {open && ai && (
         <div className="popover">
@@ -173,7 +173,7 @@ function AiBadge() {
           </p>
           <div className="row">
             <button type="button" className="btn sm" disabled={busy || !ok} onClick={() => run(api.warmup, 'AI 를 깨웠습니다')}>
-              {busy && <span className="spinner" />}AI 미리 깨우기
+              {busy && <span className="spinner" />}WARM UP
             </button>
             {failed > 0 && (
               <button
@@ -182,7 +182,7 @@ function AiBadge() {
                 disabled={busy}
                 onClick={() => run(async () => api.retryFailed(), `실패한 사진 ${failed}장을 다시 분석합니다`)}
               >
-                실패한 사진 모두 재시도
+                RETRY FAILED
               </button>
             )}
           </div>

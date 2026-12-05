@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type Domain, fileUrl, type Photo, type PhotoDetail } from '../lib/api';
 import { bookHref } from '../lib/router';
-import { failureInfo, shotTime } from '../lib/format';
+import { domainLabel, failureInfo, shotTime } from '../lib/format';
 import { putPhoto } from '../lib/live';
 import { showError, useUi } from '../lib/store';
 import { IconLink, IconRefresh, IconTrash, IconX } from './Icons';
@@ -37,7 +37,7 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!data)
     return (
       <div className="drawer-head">
-        <span className="name">불러오는 중…</span>
+        <span className="name">LOADING…</span>
         <button type="button" className="btn ghost icon-btn" onClick={onClose} aria-label="닫기">
           <IconX />
         </button>
@@ -118,7 +118,7 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="drawer-head">
         <span className="name">{photo.filename}</span>
         <button type="button" className="btn ghost sm" onClick={() => void reanalyze()} disabled={photo.analysisStatus === 'pending' || photo.analysisStatus === 'processing'}>
-          <IconRefresh /> 다시 분석
+          <IconRefresh /> RE-ANALYZE
         </button>
         <button type="button" className="btn ghost icon-btn danger" onClick={() => void remove()} aria-label="사진 지우기" title="사진 지우기">
           <IconTrash />
@@ -134,7 +134,7 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
 
         {fail && (
           <div className="error-box">
-            <b>분석 실패 · {fail.label}</b>
+            <b>ANALYSIS FAILED · {fail.label}</b>
             <div className="mono" style={{ marginTop: 4, opacity: 0.85 }}>
               {photo.analysisError}
             </div>
@@ -143,18 +143,18 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
         )}
         {(photo.analysisStatus === 'pending' || photo.analysisStatus === 'processing') && (
           <div className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span className="spinner" /> {photo.analysisStatus === 'processing' ? 'AI 가 이 사진을 보고 있습니다…' : '분석할 차례를 기다리는 중'}
+            <span className="spinner" /> {photo.analysisStatus === 'processing' ? 'ANALYZING…' : 'QUEUED'}
           </div>
         )}
 
         <div className="section">
-          <h5>제목</h5>
-          <TextField key={`t${photo.updatedAt}`} value={photo.title} placeholder="제목 없음 — 눌러서 적기" className="title-field" onSave={(title) => act(() => api.updatePhoto(id, { title }))} />
+          <h5>TITLE</h5>
+          <TextField key={`t${photo.updatedAt}`} value={photo.title} placeholder="UNTITLED" className="title-field" onSave={(title) => act(() => api.updatePhoto(id, { title }))} />
         </div>
 
         <div className="section">
           <h5>
-            태그 <span style={{ letterSpacing: 0, textTransform: 'none', fontWeight: 400 }}>· 누르면 빠지고, 아래 칸에 적으면 붙습니다</span>
+            TAGS
           </h5>
           <TagChips
             photoId={photo.id}
@@ -167,27 +167,27 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
           <TagInput domain={domain} existing={[...photo.tags, ...photo.extraTags]} onAdd={(w) => act(() => api.addTag(id, w))} />
           {photo.extraTags.length > 0 && (
             <div className="faint" style={{ fontSize: 12, marginTop: 8 }}>
-              점선 칩은 단어장에 없는 보조 태그입니다. <b style={{ color: '#fff' }}>+</b> 를 누르면 단어장에 넣어 표준 태그로 씁니다.
+              점선 = 단어장에 없는 태그 · <b style={{ color: '#fff' }}>+</b> 로 단어장에 넣기
             </div>
           )}
         </div>
 
         <div className="section">
-          <h5>설명</h5>
-          <TextField key={`d${photo.updatedAt}`} multiline value={photo.description} placeholder="설명 없음" onSave={(description) => act(() => api.updatePhoto(id, { description }))} />
+          <h5>DESCRIPTION</h5>
+          <TextField key={`d${photo.updatedAt}`} multiline value={photo.description} placeholder="—" onSave={(description) => act(() => api.updatePhoto(id, { description }))} />
         </div>
 
         <CaptionSection data={data} onChange={(p) => apply(p)} />
 
         <div className="section">
-          <h5>사진 속 글자</h5>
-          <TextField key={`o${photo.updatedAt}`} multiline value={photo.ocrText} placeholder="읽은 글자 없음" onSave={(ocrText) => act(() => api.updatePhoto(id, { ocrText }))} />
+          <h5>OCR TEXT</h5>
+          <TextField key={`o${photo.updatedAt}`} multiline value={photo.ocrText} placeholder="—" onSave={(ocrText) => act(() => api.updatePhoto(id, { ocrText }))} />
         </div>
 
         <div className="section">
-          <h5>정보</h5>
+          <h5>INFO</h5>
           <dl className="kv">
-            <dt>책</dt>
+            <dt>BOOK</dt>
             <dd>
               {book ? (
                 <a href={bookHref(book.id)} onClick={onClose}>
@@ -197,20 +197,20 @@ function PanelBody({ id, onClose }: { id: string; onClose: () => void }) {
                 '-'
               )}
             </dd>
-            <dt>촬영</dt>
-            <dd>{shotTime(photo.capturedAt) || '날짜 정보 없음'}</dd>
+            <dt>SHOT</dt>
+            <dd>{shotTime(photo.capturedAt) || '—'}</dd>
             {meta.camera?.model && (
               <>
-                <dt>카메라</dt>
+                <dt>CAMERA</dt>
                 <dd>{[meta.camera.make, meta.camera.model].filter(Boolean).join(' ')}</dd>
               </>
             )}
-            <dt>크기</dt>
+            <dt>SIZE</dt>
             <dd>
               {photo.width} × {photo.height}
             </dd>
-            <dt>분야</dt>
-            <dd>{photo.domain ?? '분석 전'}</dd>
+            <dt>DOMAIN</dt>
+            <dd>{domainLabel(photo.domain)}</dd>
           </dl>
         </div>
       </div>
@@ -284,7 +284,7 @@ function TagInput({ domain, existing, onAdd }: { domain: Domain; existing: strin
     <div className="tag-input">
       <input
         className="field"
-        placeholder="+ 태그 붙이기 (예: 천창, 나무)"
+        placeholder="+ ADD TAG"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -335,7 +335,7 @@ function CaptionSection({ data, onChange }: { data: PhotoDetail; onChange: (p: P
   return (
     <div className="section">
       <h5>
-        <IconLink /> 작품-캡션 짝 {photo.pairingManual && <span className="chip ghost" style={{ height: 18 }}>손으로 지정</span>}
+        <IconLink /> CAPTION PAIR {photo.pairingManual && <span className="chip ghost" style={{ height: 18 }}>MANUAL</span>}
       </h5>
       {caption && (
         <div className="pair-box">
@@ -343,17 +343,17 @@ function CaptionSection({ data, onChange }: { data: PhotoDetail; onChange: (p: P
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="t">{caption.summary || '(캡션 글 없음)'}</div>
             <div className="faint" style={{ fontSize: 12 }}>
-              이 작품의 캡션 · {caption.photo.filename}
+              CAPTION · {caption.photo.filename}
             </div>
           </div>
           <button type="button" className="btn sm" onClick={() => open(caption.photo.id)}>
-            보기
+            VIEW
           </button>
         </div>
       )}
       {isCaption && artworks.length > 0 && (
         <div className="muted" style={{ fontSize: 12.5 }}>
-          이 캡션과 짝인 작품 사진 {artworks.length}장:{' '}
+          ARTWORKS ({artworks.length}){' '}
           {artworks.map((a) => (
             <button key={a.id} type="button" className="btn ghost sm" onClick={() => open(a.id)}>
               {a.title || a.filename}
@@ -365,12 +365,12 @@ function CaptionSection({ data, onChange }: { data: PhotoDetail; onChange: (p: P
         <div className="row" style={{ display: 'flex', gap: 6, marginTop: 8 }}>
           {caption && (
             <button type="button" className="btn sm" onClick={() => void run(() => api.setCaption(photo.id, null))}>
-              짝 풀기
+              UNPAIR
             </button>
           )}
           {photo.pairingManual && (
             <button type="button" className="btn sm" onClick={() => void run(() => api.autoCaption(photo.id))}>
-              자동으로 되돌리기
+              AUTO
             </button>
           )}
         </div>
