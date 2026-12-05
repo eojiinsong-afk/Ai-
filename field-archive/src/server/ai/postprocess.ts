@@ -1,7 +1,8 @@
 /** AI 답 정리 — 어휘 사전으로 태그 정리, 제목·설명·사진 속 글자 다듬기 */
 import type { AnalysisResult } from '../db/repo/photos';
-import { type Domain, DOMAINS, type Vocabulary } from '../vocab/vocabulary';
+import type { Domain, Vocabulary } from '../vocab/vocabulary';
 import type { RawAnalysis } from './schema';
+import { assembleTags } from './slots';
 
 export const MAX_TITLE = 40;
 export const MAX_DESCRIPTION = 300;
@@ -50,11 +51,11 @@ export function cleanOcr(s: string): string {
   return t.length > MAX_OCR ? t.slice(0, MAX_OCR) : t;
 }
 
-export function postprocess(raw: RawAnalysis, vocab: Vocabulary, fallbackDomain: Domain): AnalysisResult {
-  const domain = (DOMAINS as readonly string[]).includes(raw.domain.trim()) ? (raw.domain.trim() as Domain) : fallbackDomain;
-  const { standard, extra } = vocab.splitTags(raw.standard_tags, raw.extra_tags);
+/** @param bookDomain 책의 분야 — 어떤 칸으로 답했는지, 분야를 알 수 없을 때의 기본값 */
+export function postprocess(raw: RawAnalysis, vocab: Vocabulary, bookDomain: Domain): AnalysisResult {
+  const { standard, extra, domain } = assembleTags({ ...raw, domain: raw.domain.trim() }, vocab, bookDomain);
   return {
-    domain,
+    domain: domain ?? bookDomain,
     title: cleanTitle(raw.title),
     tags: standard,
     extraTags: extra,

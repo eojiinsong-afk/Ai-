@@ -9,7 +9,7 @@ import { prepareAnalysisImage } from '../../src/server/ai/image';
 import { OllamaProvider, type OllamaOptions } from '../../src/server/ai/ollama';
 import { cleanDescription, cleanOcr, cleanTitle, postprocess } from '../../src/server/ai/postprocess';
 import { buildPrompt } from '../../src/server/ai/prompts';
-import { buildResponseSchema, parseRawAnalysis, type RawAnalysis } from '../../src/server/ai/schema';
+import { buildSlotSchema, parseRawAnalysis, type RawAnalysis } from '../../src/server/ai/schema';
 import { SEED_PATH, Vocabulary, type VocabularyData } from '../../src/server/vocab/vocabulary';
 
 const seed = JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')) as VocabularyData;
@@ -72,7 +72,12 @@ const chatReply = (content: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+/** 칸 나눠 답하기의 빈 칸들 */
+const EMPTY_SLOTS = { setting: '', program: '', materials: [], elements: [], shot_type: '', medium: [], themes: [] };
+
+/** 예전 양식(태그 한꺼번에)으로 온 답도 받아 준다 */
 const goodAnswer: RawAnalysis = {
+  ...EMPTY_SLOTS,
   domain: '건축',
   ocr_text: '',
   title: '"노출 콘크리트 계단실."',
@@ -100,21 +105,34 @@ beforeAll(async () => {
 const sizes = { analyzeMaxPx: 1024, analyzeMaxPxText: 1280 };
 
 describe('답 양식', () => {
-  it('표준 태그를 단어장 안에서만 고르게 막는다 (기본)', () => {
-    const s = buildResponseSchema(vocab.allTags()) as { properties: Record<string, any>; required: string[] };
-    expect(s.properties.standard_tags.items.enum).toHaveLength(90);
-    expect(s.properties.standard_tags.items.enum).toContain('노출콘크리트');
-    expect(s.properties.standard_tags.maxItems).toBe(7);
-    expect(s.properties.extra_tags.maxItems).toBe(2);
-    expect(s.properties.domain.enum).toEqual(['건축', '전시']);
-    // 사진 속 글자를 먼저 읽고 제목·태그를 쓰도록 칸 순서
-    expect(Object.keys(s.properties)).toEqual(['domain', 'ocr_text', 'title', 'standard_tags', 'extra_tags', 'description']);
-    expect(s.required).toHaveLength(6);
+  it('건축: 실내외 → 용도 → 재료 → 요소 칸, 객관식 칸은 그 기준의 단어만', () => {
+    const s = buildSlotSchema('건축', vocab, true) as { properties: Record<string, any>; required: string[] };
+    expect(Object.keys(s.properties)).toEqual(['setting', 'program', 'materials', 'elements', 'ocr_text', 'title', 'description']);
+    expect(s.required).toHaveLength(7);
+    expect(s.properties.setting.enum).toEqual(['실내', '실외', '반외부']);
+    expect(s.properties.program).toEqual({ type: 'string' }); // 단어장에 없는 공간도 쓸 수 있게 자유 답
+    expect(s.properties.materials.maxItems).toBe(2);
+    expect(s.properties.materials.items.enum).toContain('노출콘크리트');
+    expect(s.properties.materials.items.enum).not.toContain('파사드');
+    expect(s.properties.elements.items.enum).toEqual(expect.arrayContaining(['천창', '처마', '자연광']));
+    expect(s.properties.elements.items.enum).not.toContain('목재');
   });
 
-  it('막지 않는 양식 (비교 시험용)', () => {
-    const s = buildResponseSchema(null) as { properties: Record<string, any> };
-    expect(s.properties.standard_tags.items).toEqual({ type: 'string' });
+  it('전시: 촬영 대상 → 사진 속 글자 → 매체·주제 칸, 캡션·서문 태그는 촬영 대상으로만', () => {
+    const s = buildSlotSchema('전시', vocab, true) as { properties: Record<string, any> };
+    expect(Object.keys(s.properties)).toEqual(['shot_type', 'ocr_text', 'medium', 'themes', 'title', 'description']);
+    expect(s.properties.shot_type.enum).toEqual(['작품', '작품캡션', '전시서문·월텍스트', '기타 기록', '전시공간']);
+    expect(s.properties.medium.items.enum).toEqual(expect.arrayContaining(['건축모형', '연표·타임라인']));
+    expect(s.properties.medium.items.enum).not.toContain('작품캡션');
+    expect(s.properties.themes.items.enum).toContain('타이포그래피');
+  });
+
+  it('글자 수 상한과 막지 않는 양식 (비교 시험용)', () => {
+    const limited = buildSlotSchema('건축', vocab, true, { ocr: 300, title: 60, description: 400, program: 20 }) as { properties: Record<string, any> };
+    expect(limited.properties.program.maxLength).toBe(20);
+    expect(limited.properties.ocr_text.maxLength).toBe(300);
+    const free = buildSlotSchema('건축', vocab, false) as { properties: Record<string, any> };
+    expect(free.properties.materials.items).toEqual({ type: 'string', maxLength: 30 });
   });
 
   it('받은 답 읽기: 정상, ``` 감싸기, 빠진 칸, 쉼표 문자열 태그', () => {
@@ -172,18 +190,23 @@ describe('답 정리', () => {
 });
 
 describe('지시문', () => {
-  it('건축: 판단 순서와 추측 금지, 건축 어휘 먼저', () => {
-    const p = buildPrompt('건축', vocab);
-    expect(p.system).toContain('절대 추측하지 않는다');
-    expect(p.system.indexOf('[어휘 목록 — 건축]')).toBeLessThan(p.system.indexOf('[어휘 목록 — 전시'));
-    expect(p.system).toContain('- 재료·마감: 노출콘크리트, 적벽돌');
+  it('건축: 칸별 규칙, 빈칸 허용, 칸마다 그 기준의 단어만 보여 준다', () => {
+    const p = buildPrompt('건축', vocab).system;
+    expect(p).toContain('절대 추측하지 않는다');
+    expect(p).toContain('빈칸이 틀린 답보다 낫습니다');
+    expect(p).toContain('비슷한 목록 단어로 바꾸지 말고');
+    expect(p).toMatch(/materials:.*\n\s*고를 수 있는 단어: 노출콘크리트, 적벽돌/);
+    // 전시 단어 목록은 건축 지시문에 없다 (짧은 지시문 = 적은 토큰)
+    expect(p).not.toContain('작품캡션');
+    expect(p).not.toContain('standard_tags');
   });
 
-  it('전시: 사진 속 글자 옮기기가 가장 먼저, 전시 어휘 먼저', () => {
-    const p = buildPrompt('전시', vocab);
-    expect(p.system.indexOf('[가장 중요')).toBeLessThan(p.system.indexOf('[판단 순서]'));
-    expect(p.system).toContain('실제로 읽힌 경우에만');
-    expect(p.system.indexOf('[어휘 목록 — 전시]')).toBeLessThan(p.system.indexOf('[어휘 목록 — 건축'));
+  it('전시: 촬영 대상을 먼저, 사진 속 글자는 지어내지 않는다', () => {
+    const p = buildPrompt('전시', vocab).system;
+    expect(p.indexOf('shot_type')).toBeLessThan(p.indexOf('ocr_text'));
+    expect(p).toContain('지어내지 말고 건너뛴다');
+    expect(p).toContain('"작품캡션"');
+    expect(p).not.toContain('노출콘크리트');
   });
 
   it('지시문에 구체적인 예시 제목이 없다 (작은 모델이 그대로 베껴 쓰는 문제)', () => {
@@ -207,7 +230,7 @@ describe('지시문', () => {
   it('화면에서 추가한 단어도 지시문에 들어간다', () => {
     const data = structuredClone(seed);
     data.domains['건축']['사용자 추가'] = ['쪽마루'];
-    expect(buildPrompt('건축', new Vocabulary(data)).system).toContain('- 사용자 추가: 쪽마루');
+    expect(buildPrompt('건축', new Vocabulary(data)).system).toMatch(/materials:.*\n.*쪽마루/);
   });
 });
 
@@ -241,7 +264,7 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
       keep_alive: '30m',
       options: { num_ctx: 16384, temperature: 0.2 },
     });
-    expect((body.format as any).properties.standard_tags.items.enum).toContain('계단실');
+    expect((body.format as any).properties.elements.items.enum).toContain('천창');
     const messages = body.messages as Array<{ role: string; content: string; images?: string[] }>;
     expect(messages.map((m) => m.role)).toEqual(['system', 'user']);
     expect(messages[0]!.content).toContain('건축 답사 사진');
@@ -265,7 +288,7 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
   it('태그 자유 양식으로도 보낼 수 있다', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify(goodAnswer)));
     await analyzePhoto(provider(), vocab, photo, '건축', { ...sizes, restrictTags: false });
-    expect((chats()[0]!.body!.format as any).properties.standard_tags.items).toEqual({ type: 'string' });
+    expect((chats()[0]!.body!.format as any).properties.materials.items).toEqual({ type: 'string', maxLength: 30 });
   });
 
   it('답 양식이 깨지면 한 번 더 묻고, 그래도 깨지면 답 양식 오류', async () => {

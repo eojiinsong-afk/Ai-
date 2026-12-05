@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { analyzeOptionsFrom, analyzePhoto, AnalysisError, createProvider } from '../src/server/ai';
 import { ERROR_HINT } from '../src/server/ai/errors';
+import { parseRawAnalysis } from '../src/server/ai/schema';
+import { assembleTags } from '../src/server/ai/slots';
 import { ConfigError, loadConfig } from '../src/server/config';
 import { ensureDataDir } from '../src/server/data-dir';
 import { processPhoto } from '../src/server/images/pipeline';
@@ -123,6 +125,18 @@ async function main() {
     });
     if (args.live) console.log('\n  ──────────────────────────\n');
     console.log(`  보낸 사진: ${r.image.width}×${r.image.height} (${Math.round(r.image.bytes / 1024)}KB)\n`);
+    // AI 가 칸마다 답한 내용과, 코드가 모순으로 뺀 태그
+    const raw = parseRawAnalysis(r.rawText);
+    if (raw.ok) {
+      const v = raw.value;
+      const slots =
+        args.domain === '전시'
+          ? `촬영 대상 ${v.shot_type || '-'} · 매체 ${v.medium.join(', ') || '-'} · 주제 ${v.themes.join(', ') || '-'}`
+          : `${v.setting || '-'} · 공간 ${v.program || '-'} · 재료 ${v.materials.join(', ') || '-'} · 요소 ${v.elements.join(', ') || '-'}`;
+      console.log(`  AI 칸 답    ${slots}`);
+      const removed = assembleTags(v, vocab, args.domain).removed;
+      if (removed.length) console.log(`  모순이라 뺌  ${removed.join(', ')}`);
+    }
     console.log(`  분야       ${r.result.domain}`);
     console.log(`  제목       ${r.result.title || '(없음)'}`);
     console.log(`  표준 태그   ${r.result.tags.join(', ') || '(없음)'}`);

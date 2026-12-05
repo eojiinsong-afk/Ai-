@@ -95,7 +95,7 @@ describe('끊긴 답 살리기', () => {
 
 describe('칸별 글자 수 상한', () => {
   it('분야별, 짧게 다시 시도할 때는 더 짧게', () => {
-    expect(fieldLimitsFor('건축')).toEqual({ ocr: 300, title: 60, description: 400, extraTag: 30 });
+    expect(fieldLimitsFor('건축')).toEqual({ ocr: 300, title: 60, description: 400, program: 20 });
     expect(fieldLimitsFor('전시').ocr).toBe(1500);
     expect(fieldLimitsFor('전시', true).ocr).toBe(600);
     expect(fieldLimitsFor('건축', true)).toMatchObject({ ocr: 100, description: 200 });

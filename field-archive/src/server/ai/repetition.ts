@@ -29,7 +29,7 @@ export interface RepetitionOptions {
   fieldAware?: boolean;
 }
 
-const FIELD_KEYS = new Set(['domain', 'ocr_text', 'title', 'standard_tags', 'extra_tags', 'description']);
+const FIELD_KEYS = new Set(['domain', 'ocr_text', 'title', 'standard_tags', 'extra_tags', 'description', 'setting', 'program', 'materials', 'elements', 'shot_type', 'medium', 'themes']);
 const SENTENCE_END = new Set(['.', '!', '?', '。', '\n', '"']);
 const LETTER = /\p{L}/u;
 const normalize = (s: string) => s.normalize('NFC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');

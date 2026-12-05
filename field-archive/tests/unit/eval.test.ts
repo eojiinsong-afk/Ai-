@@ -283,8 +283,8 @@ describe('시험 실행 (가짜 AI)', () => {
     expect(reports[0]!.summary).toMatchObject({ tagPrecision: null, ocr: null, domainAcc: 1, warmupSec: 2.5 });
     // 태그 막기/자유가 실제로 다른 양식으로 보내졌는지
     expect(providers.map((p) => p.model)).toEqual(['qwen3-vl:2b', 'qwen3-vl:2b', 'qwen3-vl:2b-instruct', 'qwen3-vl:2b-instruct']);
-    expect((providers[0]!.calls[0]!.schema as any).properties.standard_tags.items.enum).toBeDefined();
-    expect((providers[1]!.calls[0]!.schema as any).properties.standard_tags.items.enum).toBeUndefined();
+    expect((providers[0]!.calls[0]!.schema as any).properties.materials.items.enum).toBeDefined();
+    expect((providers[1]!.calls[0]!.schema as any).properties.materials.items.enum).toBeUndefined();
     // 건축 사진은 건축 지시문, 전시 사진은 전시 지시문
     expect(providers[0]!.calls.map((c) => c.system.includes('전시 관람'))).toEqual([false, true]);
 

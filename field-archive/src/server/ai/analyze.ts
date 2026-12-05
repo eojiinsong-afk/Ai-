@@ -13,13 +13,13 @@ import { analyzeMaxPxFor, prepareAnalysisImage } from './image';
 import { postprocess } from './postprocess';
 import { buildPrompt } from './prompts';
 import type { GenerationSettings, VisionProvider, VisionStats } from './provider';
-import { buildResponseSchema, fieldLimitsFor, parseRawAnalysis, type RawAnalysis, salvageTruncated } from './schema';
+import { buildSlotSchema, fieldLimitsFor, parseRawAnalysis, type RawAnalysis, salvageTruncated } from './schema';
 
 /** 짧게 다시 시도할 때의 무작위성 — 같은 반복 고리에 다시 빠지지 않게 조금 높인다 */
 export const SHORT_RETRY_TEMPERATURE = 0.5;
 
 export interface AnalyzeOptions {
-  /** 표준 태그를 단어장 안에서만 고르게 양식으로 막기 (기본: 막음) */
+  /** 객관식 칸을 단어장 단어 안에서만 고르게 양식으로 막기 (기본: 막음) */
   restrictTags?: boolean;
   /** 실패했을 때 다시 묻는 횟수 (기본 1) */
   parseRetries?: number;
@@ -70,7 +70,7 @@ export async function analyzePhoto(
   opts: AnalyzeOptions,
 ): Promise<AnalyzeOutcome> {
   const prepared = await prepareAnalysisImage(image, analyzeMaxPxFor(bookDomain, opts));
-  const allowed = opts.restrictTags === false ? null : vocab.allTags();
+  const restrict = opts.restrictTags !== false;
   const useLimits = opts.fieldLimits !== false;
   const numPredict = opts.numPredict?.[bookDomain];
   const maxAttempts = 1 + Math.max(0, opts.parseRetries ?? 1);
@@ -87,7 +87,7 @@ export async function analyzePhoto(
       system: prompt.system,
       user: prompt.user,
       imageBase64: prepared.base64,
-      schema: buildResponseSchema(allowed, limits),
+      schema: buildSlotSchema(bookDomain, vocab, restrict, limits),
       settings,
       repetitionGuard: opts.repetitionGuard !== false,
       onText: opts.onText,
