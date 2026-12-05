@@ -88,7 +88,7 @@ const envSchema = z.object({
   }),
   OLLAMA_KEEP_ALIVE: str('30m'),
   OLLAMA_NUM_CTX: int(8192, 2048, 262144),
-  OLLAMA_REPEAT_PENALTY: num(0, 0, 2),
+  OLLAMA_REPEAT_PENALTY: num(1.1, 0, 2),
   OLLAMA_TEMPERATURE: num(0.2, 0, 2),
   OLLAMA_THINK: bool(false),
   OLLAMA_TIMEOUT_MS: int(120_000, 5_000, 1_800_000),

@@ -186,7 +186,7 @@ describe('조합', () => {
 
   it('--tune: 설정 비교 4조합 (모델·태그막기 고정)', () => {
     const c = tuneCombos('qwen3-vl:2b-instruct', { exhibitionPx: 1280, numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 } });
-    expect(c.map((x) => x.label)).toEqual(['① 지금 설정', '② 안전 설정', '③ 안전 · 건축768', '④ 안전 · 반복억제1.1']);
+    expect(c.map((x) => x.label)).toEqual(['① 처음 설정', '② 안전 설정', '③ 안전 · 건축768', '④ 안전 · 반복억제1.1']);
     expect(c.every((x) => x.model === 'qwen3-vl:2b-instruct' && x.restrictTags)).toBe(true);
     expect(c[0]!.settings).toEqual({ numCtx: 16384, numPredict: null, repetitionGuard: false, fieldLimits: false, repeatPenalty: null });
     expect(c[1]!.settings).toMatchObject({ numCtx: 8192, repetitionGuard: true, fieldLimits: true });

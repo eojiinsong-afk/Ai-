@@ -10,6 +10,9 @@ export const MAX_OCR = 6000;
 /** "없음" 같은 빈 답을 빈칸으로 */
 const EMPTY_WORDS = /^(없음|없습니다|해당\s*없음|텍스트\s*없음|글자\s*없음|읽을\s*수\s*있는\s*텍스트(가|는)?\s*없(음|습니다)\.?|n\/?a|none|null|-|—)$/i;
 
+/** 지시문의 설명 단어를 그대로 옮겨 쓴 제목 (예: "작가명, 작품명 (연도)") → 빈칸 */
+const PROMPT_ECHO = /작가명|작품명|전시\s*제목|명사구|공간·부위|매체와\s*재료|\(연도\)/;
+
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const stripQuotes = (s: string) => s.replace(/^["'“”‘’「『]+|["'“”‘’」』]+$/g, '').trim();
 
@@ -20,7 +23,7 @@ export function cleanTitle(s: string): string {
     prev = t;
     t = stripQuotes(t).replace(/[.。]+$/, '').trim();
   }
-  if (EMPTY_WORDS.test(t)) return '';
+  if (EMPTY_WORDS.test(t) || PROMPT_ECHO.test(t)) return '';
   return [...t].length > MAX_TITLE ? `${[...t].slice(0, MAX_TITLE - 1).join('')}…` : t;
 }
 

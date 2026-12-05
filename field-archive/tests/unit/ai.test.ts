@@ -186,6 +186,24 @@ describe('지시문', () => {
     expect(p.system.indexOf('[어휘 목록 — 전시]')).toBeLessThan(p.system.indexOf('[어휘 목록 — 건축'));
   });
 
+  it('지시문에 구체적인 예시 제목이 없다 (작은 모델이 그대로 베껴 쓰는 문제)', () => {
+    for (const d of ['건축', '전시'] as const) {
+      const p = buildPrompt(d, vocab).system;
+      expect(p).not.toMatch(/예:\s*"/);
+      expect(p).not.toContain('노출콘크리트 계단실과 천창');
+      expect(p).not.toContain('공간 사옥');
+      expect(p).not.toContain('목재 건축모형');
+    }
+    expect(buildPrompt('건축', vocab).system).toContain('다른 사진에도 똑같이 붙일 수 있는 일반적인 제목은 피한다');
+    expect(buildPrompt('전시', vocab).system).toContain('ocr_text 에 없는 이름·연도·작품명은 절대 쓰지 않는다');
+  });
+
+  it('지시문의 설명 단어를 그대로 옮긴 제목은 빈칸으로', () => {
+    expect(cleanTitle('작가명, 작품명 (연도)')).toBe('');
+    expect(cleanTitle('전시 제목')).toBe('');
+    expect(cleanTitle('아르텍, 스툴 60 (1933)')).toBe('아르텍, 스툴 60 (1933)');
+  });
+
   it('화면에서 추가한 단어도 지시문에 들어간다', () => {
     const data = structuredClone(seed);
     data.domains['건축']['사용자 추가'] = ['쪽마루'];

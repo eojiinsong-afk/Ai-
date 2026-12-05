@@ -149,13 +149,17 @@ async function checkOllama(config: AppConfig) {
     });
   }
 
-  // 5) AI 설정
+  // 5) AI 설정 — 맥북 에어 --tune 시험으로 정한 값과 다르면 알려 준다
   const ai = config.ai;
+  const fixes: string[] = [];
+  if (ai.numCtx > 8192) fixes.push(`OLLAMA_NUM_CTX=8192 (지금 ${ai.numCtx}, 메모리를 많이 씀)`);
+  if (!ai.repetitionGuard) fixes.push('AI_REPETITION_GUARD=true');
+  if (!ai.repeatPenalty) fixes.push('OLLAMA_REPEAT_PENALTY=1.1 (시험에서 가장 빠르고 실패 0건)');
   add({
-    level: ai.numCtx > 8192 ? 'warn' : 'ok',
+    level: fixes.length ? 'warn' : 'ok',
     label: 'AI 설정',
-    detail: `기억 ${ai.numCtx} · 답 길이 상한 건축 ${ai.numPredict.건축} / 전시 ${ai.numPredict.전시} · 말 반복 감지 ${ai.repetitionGuard ? '켬' : '끔'}${ai.repeatPenalty ? ` · 반복 억제 ${ai.repeatPenalty}` : ''}`,
-    fix: ai.numCtx > 8192 ? `기억(OLLAMA_NUM_CTX) ${ai.numCtx} 은 메모리를 많이 씁니다. .env 에서 8192 로 바꾸세요` : undefined,
+    detail: `기억 ${ai.numCtx} · 답 길이 상한 건축 ${ai.numPredict.건축} / 전시 ${ai.numPredict.전시} · 말 반복 감지 ${ai.repetitionGuard ? '켬' : '끔'} · 반복 억제 ${ai.repeatPenalty ?? '끔'} · 건축 사진 ${config.image.analyzeMaxPx}px`,
+    fix: fixes.length ? `.env 에서 바꾸세요: ${fixes.join(', ')}` : undefined,
   });
 
   // 6) 메모리 — 모델을 실제 설정으로 불러와서, 빠른 쪽(GPU)에 다 올라갔는지 본다

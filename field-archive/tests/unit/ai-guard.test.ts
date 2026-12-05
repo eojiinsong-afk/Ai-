@@ -102,6 +102,17 @@ describe('칸별 글자 수 상한', () => {
   });
 });
 
+describe('최종 기본 설정 (맥북 에어 --tune ④번)', () => {
+  it('기억 8192 · 상한 512/1536 · 반복 감지 · 반복 억제 1.1 · 건축 1024px', async () => {
+    const { parseConfig } = await import('../../src/server/config');
+    const { analyzeOptionsFrom } = await import('../../src/server/ai');
+    const c = parseConfig({}, '/proj');
+    expect(c.ai).toMatchObject({ model: 'qwen3-vl:2b-instruct', numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 }, repetitionGuard: true, repeatPenalty: 1.1 });
+    expect(analyzeOptionsFrom(c)).toMatchObject({ analyzeMaxPx: 1024, analyzeMaxPxText: 1280, repeatPenalty: 1.1, repetitionGuard: true, fieldLimits: true });
+    expect(parseConfig({ OLLAMA_REPEAT_PENALTY: '0' }, '/proj').ai.repeatPenalty).toBeNull();
+  });
+});
+
 describe('시간 초과 원인 나누기', () => {
   const t = { started: 0, timeoutMs: 120_000 };
   it('첫 글자도 없음 / 아주 느림 / 생각 글만 / 쓰는 중', () => {

@@ -17,7 +17,7 @@ describe('설정 읽기', () => {
       numCtx: 8192,
       numPredict: { 건축: 512, 전시: 1536 },
       repetitionGuard: true,
-      repeatPenalty: null,
+      repeatPenalty: 1.1,
       temperature: 0.2,
       think: false,
       ollamaHost: 'http://localhost:11434',

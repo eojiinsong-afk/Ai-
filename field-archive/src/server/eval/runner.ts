@@ -101,7 +101,7 @@ export interface RunnerDeps {
 
 /**
  * 설정 비교 4조합 (--tune): 모델·태그막기는 고정하고 설정만 바꾼다.
- *  ① 지금 설정: 맥북 에어 첫 시험 때 그대로 (기억 16384, 상한·반복 감지 없음)
+ *  ① 처음 설정: 맥북 에어 첫 시험 때 그대로 (기억 16384, 상한·반복 감지 없음)
  *  ② 안전 설정: 반복 감지 + 답 길이 상한 + 칸별 글자 수 상한 + 기억 8192
  *  ③ ② + 건축 사진 768px
  *  ④ ② + 반복 억제 1.1
@@ -113,7 +113,7 @@ export function tuneCombos(
   const safe: ComboSettings = { numCtx: opts.numCtx, numPredict: opts.numPredict, repetitionGuard: true, fieldLimits: true, repeatPenalty: null };
   const base = { model, restrictTags: true, exhibitionPx: opts.exhibitionPx };
   return [
-    { ...base, id: `${model}|tune-before`, label: '① 지금 설정', settings: { numCtx: 16384, numPredict: null, repetitionGuard: false, fieldLimits: false, repeatPenalty: null } },
+    { ...base, id: `${model}|tune-before`, label: '① 처음 설정', settings: { numCtx: 16384, numPredict: null, repetitionGuard: false, fieldLimits: false, repeatPenalty: null } },
     { ...base, id: `${model}|tune-safe`, label: '② 안전 설정', settings: safe },
     { ...base, id: `${model}|tune-768`, label: '③ 안전 · 건축768', architecturePx: 768, settings: safe },
     { ...base, id: `${model}|tune-penalty`, label: '④ 안전 · 반복억제1.1', settings: { ...safe, repeatPenalty: 1.1 } },
