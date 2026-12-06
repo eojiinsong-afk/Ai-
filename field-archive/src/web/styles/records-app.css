@@ -434,18 +434,26 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 @media (prefers-reduced-motion: reduce) { .pile-item, .pile-sweep, .pile-scan::before, .pile-scan::after { animation:none; } .pile-sweep { display:none; } }
 @media (hover:none) { .pile-item:hover { scale:1; translate:0 0; } }
 
-/* SOUND / MUTE 토글 — 작은 레벨 막대 3개 */
-.sound-toggle { margin-left:-6px; }
-.sound-bars { display:inline-flex; align-items:flex-end; gap:2px; height:9px; }
-.sound-bars i { display:block; width:2px; background:currentColor; height:3px; }
-.sound-toggle[aria-pressed="true"] .sound-bars i { background:var(--signal); box-shadow:0 0 5px rgba(242,57,32,.7); animation:sound-bar .9s ease-in-out infinite; }
-.sound-toggle[aria-pressed="true"] .sound-bars i:nth-child(2) { animation-delay:-.3s; }
-.sound-toggle[aria-pressed="true"] .sound-bars i:nth-child(3) { animation-delay:-.6s; }
-.sound-toggle[aria-pressed="false"] .sound-bars i { height:2px; opacity:.6; }
-@keyframes sound-bar { 0%,100% { height:3px; } 50% { height:9px; } }
-@media (prefers-reduced-motion: reduce) { .sound-toggle .sound-bars i { animation:none !important; height:6px; } }
+/* 소리: MUTE(레벨 막대) | SFX | BGM — 배경음이 돌면 막대가 박자처럼 출렁인다 */
+.audio-controls { display:flex; height:34px; flex:0 0 auto; border:1px solid var(--paper-28); }
+.audio-controls button { display:grid; place-items:center; padding:0 9px; border:0; background:transparent; color:var(--paper-48); cursor:pointer; font:600 9px var(--font-display); letter-spacing:.12em; transition:background var(--dur-fast), color var(--dur-fast); }
+.audio-controls button + button { border-left:1px solid var(--paper-28); }
+.audio-controls button:hover { color:var(--paper); }
+.audio-controls button.on { color:var(--paper); background:var(--signal-dim); box-shadow:inset 0 -2px 0 var(--signal); }
+.audio-controls .audio-mute { color:var(--signal); }
+.audio-controls .audio-mute.on { color:var(--paper-48); background:transparent; box-shadow:none; }
+.sound-bars { display:inline-flex; align-items:flex-end; gap:2px; height:11px; }
+.sound-bars i { display:block; width:2px; background:currentColor; height:4px; }
+.audio-controls:not(.muted) .sound-bars i { box-shadow:0 0 5px rgba(242,57,32,.7); }
+.audio-controls.muted .sound-bars i { height:2px; opacity:.6; }
+.sound-bars.live i { animation:sound-bar .49s ease-in-out infinite; }
+.sound-bars.live i:nth-child(2) { animation-delay:-.12s; }
+.sound-bars.live i:nth-child(3) { animation-delay:-.25s; }
+.sound-bars.live i:nth-child(4) { animation-delay:-.37s; }
+@keyframes sound-bar { 0%,100% { height:3px; } 50% { height:11px; } }
+@media (prefers-reduced-motion: reduce) { .sound-bars i { animation:none !important; height:6px; } }
 .laser-toggle { white-space:nowrap; flex:0 0 auto; }
-@media (max-width: 1280px) { .sound-toggle > span:last-child { display:none; } .sound-toggle { padding:0 9px; } }
+@media (max-width: 1280px) { .audio-controls button { padding:0 7px; } .layout-switch button { padding:0 8px; } }
 
 /* 위치 진단: NO GPS 이유 줄, KAKAO DIAG 패널 */
 .ledger-why { display:block; margin-top:3px; color:var(--paper-70); font:10px/1.45 var(--font-kr); white-space:normal; }
@@ -634,4 +642,88 @@ body.tray-on .app-frame { padding-bottom:var(--tray-h, 112px); }
   .layout-switch button { padding:0 8px; font-size:8px; }
   .app-frame > .system-footer { flex-direction:row; align-items:center; gap:8px; margin:0; padding:6px var(--page-pad); }
   .app-frame > .system-footer .left > :not(.footer-mark), .app-frame > .system-footer .right > :not(.demo-reset) { display:none; }
+}
+
+/* ================================================================
+   LIVE SCAN 모니터 — 분석 중인 사진을 옆 패널 맨 위에 크게. 초점 상자·십자선·스캔선 (시각 효과)
+   ================================================================ */
+.scan-monitor { margin:14px 14px 0; border:1px solid var(--signal); background:rgba(20,6,4,.55); box-shadow:0 0 0 1px rgba(242,57,32,.18), 0 0 28px rgba(242,57,32,.14); animation:scan-in .3s var(--ease-out) both; }
+.dossier-slot .scan-monitor { margin:0 0 14px; }
+@keyframes scan-in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+.scan-monitor-head { display:flex; align-items:center; gap:10px; padding:8px 10px; border-bottom:1px solid rgba(242,57,32,.45); }
+.live-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 7px; background:var(--signal); color:#fff; font:700 9px var(--font-display); letter-spacing:.14em; }
+.live-chip i { width:6px; height:6px; border-radius:50%; background:#fff; animation:pulse 1s infinite; }
+.scan-count { margin-left:auto; color:var(--paper); font:700 15px var(--font-display); }
+.scan-count small { color:var(--paper-48); font:9px var(--font-mono); }
+.scan-follow { padding:4px 7px; border:1px solid var(--paper-28); background:transparent; color:var(--paper-48); cursor:pointer; font:600 8px var(--font-mono); letter-spacing:.1em; }
+.scan-follow.on { border-color:var(--signal); color:var(--signal); }
+.scan-stage { position:relative; aspect-ratio:4/3; overflow:hidden; background:#050a14; }
+.scan-stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; filter:contrast(1.12) saturate(.8) brightness(.9); animation:scan-img .5s var(--ease-out) both; }
+@keyframes scan-img { from { opacity:0; filter:contrast(2) saturate(0) brightness(1.6); } }
+.scan-stage-wait { position:absolute; inset:0; display:grid; place-items:center; color:var(--signal); font:600 10px var(--font-mono); letter-spacing:.2em; animation:pulse 1s infinite; }
+.scan-grid { position:absolute; inset:0; background:linear-gradient(rgba(242,57,32,.12) 1px, transparent 1px) 0 0/100% 25%, linear-gradient(90deg, rgba(242,57,32,.12) 1px, transparent 1px) 0 0/25% 100%; mix-blend-mode:screen; pointer-events:none; }
+.scan-box { position:absolute; border:1px solid rgba(255,255,255,.75); box-shadow:0 0 0 1px rgba(0,0,0,.35); animation:scan-box 2.2s var(--ease-snap) infinite; transition:border-color .2s; }
+.scan-box::before, .scan-box::after { content:''; position:absolute; width:10px; height:10px; border:2px solid var(--signal); }
+.scan-box::before { top:-2px; left:-2px; border-right:0; border-bottom:0; }
+.scan-box::after { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+.scan-box b { position:absolute; left:-1px; bottom:100%; padding:1px 5px; background:rgba(5,13,27,.85); color:var(--paper); font:600 8px var(--font-mono); letter-spacing:.08em; white-space:nowrap; }
+.scan-box.hot { border-color:var(--signal); background:rgba(242,57,32,.1); }
+.scan-box.hot b { background:var(--signal); color:#fff; }
+@keyframes scan-box { 0% { transform:scale(1.35); opacity:0; } 18% { transform:scale(.96); opacity:1; } 26% { transform:scale(1); } 85% { opacity:1; } 100% { transform:scale(1); opacity:.15; } }
+.scan-cross-h, .scan-cross-v { position:absolute; background:rgba(242,57,32,.9); box-shadow:0 0 8px var(--signal); pointer-events:none; }
+.scan-cross-h { left:0; right:0; height:1px; animation:cross-y 3.1s ease-in-out infinite alternate; }
+.scan-cross-v { top:0; bottom:0; width:1px; animation:cross-x 2.3s ease-in-out infinite alternate; }
+@keyframes cross-y { 0% { top:18%; } 40% { top:62%; } 70% { top:34%; } 100% { top:80%; } }
+@keyframes cross-x { 0% { left:12%; } 35% { left:70%; } 65% { left:42%; } 100% { left:88%; } }
+.scan-sweep { position:absolute; left:0; right:0; height:22%; background:linear-gradient(180deg, transparent, rgba(242,57,32,.22) 80%, rgba(255,120,90,.9) 100%); animation:scan-sweep 1.6s linear infinite; pointer-events:none; }
+@keyframes scan-sweep { from { top:-22%; } to { top:100%; } }
+.scan-corner { position:absolute; width:16px; height:16px; border-color:#fff; border-style:solid; }
+.scan-corner.tl { top:8px; left:8px; border-width:2px 0 0 2px; }
+.scan-corner.tr { top:8px; right:8px; border-width:2px 2px 0 0; }
+.scan-corner.bl { bottom:8px; left:8px; border-width:0 0 2px 2px; }
+.scan-corner.br { bottom:8px; right:8px; border-width:0 2px 2px 0; }
+.scan-readout { position:absolute; left:10px; right:10px; bottom:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-left:22px; color:#fff; font:600 9px var(--font-mono); letter-spacing:.08em; text-shadow:0 1px 2px #000; }
+.scan-log { margin:0; padding:7px 10px; list-style:none; display:flex; flex-direction:column; gap:2px; border-top:1px solid rgba(242,57,32,.35); font:9px var(--font-mono); letter-spacing:.08em; color:var(--paper-48); min-height:62px; }
+.scan-log li { display:flex; justify-content:space-between; }
+.scan-log li.now { color:var(--signal); }
+.scan-last { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; padding:7px 10px 9px; border-top:1px solid rgba(242,57,32,.35); }
+.scan-last-key { grid-row:1/3; align-self:start; padding:2px 5px; border:1px solid var(--signal); color:var(--signal); font:700 8px var(--font-mono); letter-spacing:.1em; }
+.scan-last strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:500 11px var(--font-kr); }
+.scan-last-tags { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--paper-70); font:10px var(--font-kr); }
+/* 모니터가 떠 있으면 아래 프로젝트 패널의 같은 큰 사진은 접는다 */
+.side-pane:has(.scan-monitor) .panel-focus-img { display:none; }
+@media (prefers-reduced-motion: reduce) { .scan-box, .scan-cross-h, .scan-cross-v, .scan-sweep { animation:none; } }
+
+/* 완료 배너 */
+.scan-banner {
+  position:fixed; z-index:120; top:calc(var(--header-h) + 14px); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:16px; min-width:min(560px, calc(100vw - 30px)); max-width:calc(100vw - 30px); padding:16px 18px 18px;
+  border:1px solid var(--signal); background:rgba(5,13,27,.97); box-shadow:0 22px 60px rgba(0,0,0,.6), 0 0 40px rgba(242,57,32,.35);
+  animation:banner-in .5s var(--ease-snap) both; overflow:hidden;
+}
+@keyframes banner-in { 0% { opacity:0; transform:translate(-50%,-24px) scaleY(.4); } 60% { opacity:1; transform:translate(-50%,3px) scaleY(1.04); } 100% { transform:translate(-50%,0); } }
+.scan-banner-mark { display:grid; place-items:center; width:44px; height:44px; flex:0 0 auto; background:var(--signal); color:#fff; font:700 26px/1 system-ui, -apple-system, "Segoe UI Symbol", sans-serif; animation:banner-flash .25s steps(2) 3; }
+@keyframes banner-flash { 50% { background:#fff; color:var(--signal); } }
+.scan-banner-copy { display:flex; flex-direction:column; gap:5px; min-width:0; flex:1; }
+.scan-banner-copy strong { font:700 17px var(--font-display); letter-spacing:.06em; color:var(--paper); }
+.scan-banner-copy span { color:var(--paper-70); font:11px/1.5 var(--font-kr); }
+.scan-banner button { align-self:flex-start; width:26px; height:26px; border:1px solid var(--paper-28); background:transparent; color:var(--paper-70); cursor:pointer; font:15px/1 var(--font-mono); }
+.scan-banner button:hover { border-color:var(--signal); color:var(--signal); }
+.scan-banner-timer { position:absolute; left:0; bottom:0; height:3px; width:100%; background:var(--signal); transform-origin:left; animation:banner-timer 9s linear both; }
+@keyframes banner-timer { to { transform:scaleX(0); } }
+.scan-banner.warn .scan-banner-mark { background:#FFC85C; color:#111; }
+@media (max-width: 900px) { .scan-banner { top:12px; } }
+/* 위쪽 바: 도구가 늘어 탭과 겹치지 않게 — 브랜드 칸이 줄고, 좁아지면 글자를 접는다 */
+@media (min-width: 901px) {
+  .topbar { grid-template-columns:minmax(150px,1fr) auto auto; }
+  .header-tools { gap:10px; }
+  .search-wrap { width:clamp(120px,11vw,220px); min-width:120px; }
+}
+@media (min-width: 901px) and (max-width: 1560px) {
+  .brand-sub { display:none; }
+  .laser-toggle > span:last-child { display:none; }
+  .laser-toggle { padding:0 10px; }
+}
+@media (min-width: 901px) and (max-width: 1240px) {
+  .brand-copy { display:none; }
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dossier } from '../components/Dossier';
 import { TrackCard, UploadCard } from '../components/PhotoCard';
 import { PhotoPile } from '../components/PhotoPile';
+import { ScanMonitor } from '../components/ScanMonitor';
 import { api, type Book, type BookDetail, type Domain, type Photo } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
 import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
@@ -192,6 +193,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
           )}
         </div>
         <div ref={dossierRef} className="pane dossier-slot">
+          <ScanMonitor />
           <Dossier photoId={openPhotoId} index={selectedIndex >= 0 ? selectedIndex + 1 : 0} recordNo={selectedRecordNo} />
         </div>
       </div>

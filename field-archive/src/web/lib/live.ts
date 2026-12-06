@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import type { BookDetail, LiveEvent, Photo, PhotoDetail, SearchResult } from './api';
 import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset } from './demo';
 import { useUi } from './store';
+import { useScan } from './scan-store';
 import { useTray } from './tray-store';
 
 /** 캐시에 든 사진 하나를 바꿔 끼운다 */
@@ -74,20 +75,24 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       const q = e.event;
       if (q.type === 'started') {
         ui.setAnalyzing({ photoId: q.photoId, filename: q.filename, remaining: q.remaining });
+        useScan.getState().feed({ type: 'started', photoId: q.photoId, remaining: q.remaining });
         patchStatus(qc, q.bookId, q.photoId, { analysisStatus: 'processing' });
       } else if (q.type === 'done') {
         putPhoto(qc, q.photo);
         ui.markDone(q.photo.id);
+        useScan.getState().feed({ type: 'done' }, q.photo);
         refreshLists(qc);
       } else if (q.type === 'failed') {
         patchStatus(qc, q.bookId, q.photoId, { analysisStatus: 'failed', analysisError: q.error });
         ui.toast(`${q.filename} 분석 실패 — ${q.hint}`, 'error');
+        useScan.getState().feed({ type: 'failed' });
         refreshLists(qc);
       } else if (q.type === 'paired') {
         void qc.invalidateQueries({ queryKey: ['book', q.bookId] });
         void qc.invalidateQueries({ queryKey: ['photo'] });
       } else if (q.type === 'paused') {
         ui.setAnalyzing(null);
+        useScan.getState().feed({ type: 'paused' });
         ui.toast(`분석을 잠시 멈췄습니다 — ${q.reason}`, 'error');
         void qc.invalidateQueries({ queryKey: ['state'] });
         void qc.invalidateQueries({ queryKey: ['book'] });
@@ -96,6 +101,7 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
         void qc.invalidateQueries({ queryKey: ['state'] });
       } else if (q.type === 'idle' || q.type === 'stopped') {
         ui.setAnalyzing(null);
+        useScan.getState().feed({ type: q.type });
         void qc.invalidateQueries({ queryKey: ['state'] });
       }
       return;

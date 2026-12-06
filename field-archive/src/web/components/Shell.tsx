@@ -6,7 +6,7 @@ import { queueProgress } from '../lib/records';
 import { go, hrefOf, type Route, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useLaser } from './Laser';
-import { useSound } from '../lib/sound';
+import { useAudio } from '../lib/sound';
 import { useLayoutMode } from '../lib/layout-mode';
 
 const TABS = [
@@ -20,7 +20,6 @@ export function TopBar() {
   const route = useRoute();
   const current = route.name === 'book' ? 'tracks' : route.name;
   const laser = useLaser();
-  const sound = useSound();
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
 
   return (
@@ -80,20 +79,37 @@ export function TopBar() {
           <AnalysisStatus />
         </div>
         <LayoutSwitch />
-        <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle}>
+        <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle} title={laser.on ? "레이저 조준선 끄기" : "레이저 조준선 켜기"} aria-label={laser.on ? "LASER ON" : "LASER OFF"}>
           <span className="switch-dot" />
           <span>{laser.on ? 'LASER ON' : 'LASER OFF'}</span>
         </button>
-        <button className="laser-toggle sound-toggle" type="button" aria-pressed={sound.on} onClick={sound.toggle} title={sound.on ? '효과음 끄기' : '효과음 켜기'} aria-label={sound.on ? '효과음 끄기 (MUTE)' : '효과음 켜기'}>
-          <span className="sound-bars" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>{sound.on ? 'SOUND' : 'MUTE'}</span>
-        </button>
+        <AudioControls />
       </div>
     </header>
+  );
+}
+
+/** 소리: 효과음(SFX) · 배경음(BGM) 따로 켜고 끄기 + 둘 다 끄기(MUTE) */
+function AudioControls() {
+  const { sfx, bgm, toggleSfx, toggleBgm, toggleMute } = useAudio();
+  const muted = !sfx && !bgm;
+  return (
+    <div className={`audio-controls${muted ? ' muted' : ''}`} role="group" aria-label="소리">
+      <button type="button" className={`audio-mute${muted ? ' on' : ''}`} onClick={toggleMute} aria-pressed={muted} title={muted ? '소리 켜기 (효과음)' : '모든 소리 끄기'} aria-label={muted ? '소리 켜기' : '모든 소리 끄기 (MUTE)'}>
+        <span className={`sound-bars${bgm ? ' live' : ''}`} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+      </button>
+      <button type="button" className={sfx ? 'on' : ''} aria-pressed={sfx} onClick={toggleSfx} title={sfx ? '효과음 끄기' : '효과음 켜기'}>
+        SFX
+      </button>
+      <button type="button" className={bgm ? 'on' : ''} aria-pressed={bgm} onClick={toggleBgm} title={bgm ? '배경음 끄기' : '배경음 켜기 (미니멀 테크노)'}>
+        BGM
+      </button>
+    </div>
   );
 }
 

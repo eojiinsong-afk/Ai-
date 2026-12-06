@@ -10,6 +10,7 @@ import { kindLabel, pad, sortRecords } from '../lib/records';
 import { showError, useUi } from '../lib/store';
 import { tableLayout } from '../lib/table-layout';
 import { useTableSelection } from '../lib/table-store';
+import { ScanMonitor } from '../components/ScanMonitor';
 
 const DOMAINS: ReadonlyArray<[DomainFilter, string]> = [
   ['all', 'ALL'],
@@ -134,6 +135,7 @@ export function TableView() {
           )}
         </div>
         <aside className="pane side-pane" aria-label="Project panel">
+          <ScanMonitor onFollow={(bookId, id) => select(bookId, id)} />
           <ProjectPanel
             book={books.find((b) => b.id === projectId) ?? null}
             no={projectId ? (numbers.get(projectId) ?? '···') : null}

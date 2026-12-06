@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LaserCursor } from './components/Laser';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
 import { SystemFooter, TopBar } from './components/Shell';
+import { ScanCompleteBanner } from './components/ScanMonitor';
 import { Tray } from './components/Tray';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -66,6 +67,7 @@ export function App() {
       <LaserCursor />
       <ConfirmModal />
       <Toasts />
+      <ScanCompleteBanner />
       {dragging &&
         (bookId ? (
           <DropOverlay label="DROP TO ADD PHOTOS" sub="이 프로젝트에 바로 들어갑니다" />

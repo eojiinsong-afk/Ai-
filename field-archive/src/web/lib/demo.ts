@@ -6,7 +6,7 @@ export const DEMO_NOTICE_STOPPED = '분석을 안전하게 멈춘 뒤 시연 시
 
 /** 이 앱이 기억해 둔 화면 설정 (트레이·보기·필터) 열쇠들 — 'far.' 로 시작한다 */
 /** 기기 설정(보기 모드·레이저·소리)은 시연 초기화에서도 그대로 둔다 */
-const DEVICE_PREFS = new Set(['far.layout', 'far.laser', 'far.sound', 'far.bgm']);
+const DEVICE_PREFS = new Set(['far.layout', 'far.laser', 'far.sound', 'far.bgm', 'far.scan.follow']);
 export const screenPrefKeys = (keys: readonly string[]) => keys.filter((k) => k.startsWith('far.') && k !== NOTICE && !DEVICE_PREFS.has(k));
 
 let reloading = false;
