@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { postprocess } from '../../src/server/ai/postprocess';
 import { parseRawAnalysis, type RawAnalysis, salvageTruncated } from '../../src/server/ai/schema';
-import { assembleTags, INDOOR_ONLY, OUTDOOR_ONLY, type SlotAnswer, slotWords } from '../../src/server/ai/slots';
+import { assembleTags, INDOOR_ONLY, OUTDOOR_ONLY, rotateWords, type SlotAnswer, slotWords } from '../../src/server/ai/slots';
 import { SEED_PATH, Vocabulary, type VocabularyData } from '../../src/server/vocab/vocabulary';
 
 const seed = JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')) as VocabularyData;
@@ -98,5 +98,48 @@ describe('답 읽기와 정리', () => {
     const renamed = structuredClone(seed);
     renamed.domains['건축'] = { 전부: Object.values(seed.domains['건축']).flat() };
     expect(slotWords(new Vocabulary(renamed), 'materials')).toContain('파사드'); // 묶음을 못 찾으면 분야 전체
+  });
+});
+
+describe('노출콘크리트 쏠림 막기 (근거 기반 태그)', () => {
+  it('재료 근거가 비어 있으면 재료 태그를 붙이지 않는다 — 태그 0개도 괜찮다', () => {
+    const r = arch({ setting: '실내', material_evidence: '', materials: ['노출콘크리트'] });
+    expect(r.standard).toEqual([]);
+    expect(r.removed).toContain('노출콘크리트');
+    expect(arch({ setting: '실내', material_evidence: '모름', materials: ['목재'] }).standard).toEqual([]);
+  });
+
+  it('노출콘크리트는 거푸집·폼타이·송판 같은 근거가 있을 때만', () => {
+    expect(arch({ material_evidence: '회색 벽면', materials: ['노출콘크리트', '유리'] }).standard).toEqual(['유리']);
+    expect(arch({ material_evidence: '벽에 폼타이 구멍이 줄지어 보임', materials: ['노출콘크리트'] }).standard).toEqual(['노출콘크리트']);
+    expect(arch({ material_evidence: '송판 무늬', materials: ['노출콘크리트'] }).standard).toEqual(['노출콘크리트']);
+    // 동의어('콘크리트')로 들어와도 같은 규칙
+    expect(arch({ material_evidence: '회색', materials: ['콘크리트'] }).standard).toEqual([]);
+  });
+
+  it('근거가 있으면 다른 재료는 그대로, 예전 양식(근거 칸 없음)의 답도 그대로', () => {
+    expect(arch({ material_evidence: '벽돌 줄눈', materials: ['적벽돌'] }).standard).toEqual(['적벽돌']);
+    expect(arch({ materials: ['노출콘크리트'] }).standard).toEqual(['노출콘크리트']);
+  });
+
+  it('단어 목록은 사진마다 다른 자리에서 시작한다 (같은 사진은 같은 순서)', () => {
+    const words = slotWords(vocab, 'materials');
+    expect(words[0]).toBe('노출콘크리트');
+    expect(slotWords(vocab, 'materials', 3)[0]).toBe(words[3]);
+    expect(slotWords(vocab, 'materials', 3)).toEqual(slotWords(vocab, 'materials', 3));
+    expect([...slotWords(vocab, 'materials', 7)].sort()).toEqual([...words].sort());
+    expect(rotateWords(['a', 'b', 'c'], 0)).toEqual(['a', 'b', 'c']);
+    expect(rotateWords(['a', 'b', 'c'], 4)).toEqual(['b', 'c', 'a']);
+    const firsts = new Set(Array.from({ length: 60 }, (_, i) => slotWords(vocab, 'materials', i * 7919 + 1)[0]));
+    expect(firsts.size).toBeGreaterThan(5);
+  });
+
+  it('받은 답: 근거 칸이 없으면 undefined (예전 양식), 있으면 글자로', () => {
+    const base = { setting: '실내', program: '', materials: ['목재'], elements: [], ocr_text: '', title: 't', description: '' };
+    const old = parseRawAnalysis(JSON.stringify(base));
+    expect(old.ok && old.value.material_evidence).toBeUndefined();
+    const now = parseRawAnalysis(JSON.stringify({ ...base, material_evidence: '나뭇결' }));
+    expect(now.ok && now.value.material_evidence).toBe('나뭇결');
+    expect(postprocess({ ...(now.ok ? now.value : ({} as RawAnalysis)), material_evidence: '' }, vocab, '건축').tags).toEqual([]);
   });
 });

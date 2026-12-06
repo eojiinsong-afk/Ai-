@@ -5,7 +5,7 @@ import { slotWords } from '../slots';
  * 전시 관람 사진용 지시문 — 전시장 설비보다 전시 '내용'을 기록한다.
  * 태그를 한꺼번에 고르지 않고 칸마다 짧게 답한다. 최종 태그는 코드가 조립한다 (slots.ts).
  */
-export function exhibitionSystemPrompt(vocab: Vocabulary): string {
+export function exhibitionSystemPrompt(vocab: Vocabulary, seed?: number): string {
   return `당신은 전시 관람 사진을 기록하는 아카이브 담당자입니다. 사진에 실제로 또렷하게 보이는 것만 답합니다.
 확실하지 않은 칸은 비워 둡니다. 칸을 채우려고 추측하지 않습니다. 빈칸이 틀린 답보다 낫습니다.
 
@@ -19,9 +19,9 @@ export function exhibitionSystemPrompt(vocab: Vocabulary): string {
 - ocr_text: 사진 속 글자를 최대한 정확히 옮긴다. 줄바꿈을 살리고, 고치거나 요약하지 않는다.
   읽히지 않는 부분은 지어내지 말고 건너뛴다. 글자가 없으면 빈 문자열.
 - medium: 전시물의 매체·자료 형식 0~2개. 눈으로 확인되는 것만.
-  고를 수 있는 단어: ${slotWords(vocab, 'medium').join(', ')}
+  고를 수 있는 단어: ${slotWords(vocab, 'medium', seed).join(', ')}
 - themes: 형식·주제 키워드 0~2개. 사진이나 읽힌 글에서 분명히 드러날 때만.
-  고를 수 있는 단어: ${slotWords(vocab, 'themes').join(', ')}
+  고를 수 있는 단어: ${slotWords(vocab, 'themes', seed).join(', ')}
 - title: 이 사진의 내용으로만 짓는 짧은 한국어 제목.
   · 작품캡션이면 ocr_text 에서 읽힌 작가명·작품명·연도를 쉼표와 괄호로 묶는다.
   · 전시서문·월텍스트면 ocr_text 에서 읽힌 전시 제목을 쓴다.

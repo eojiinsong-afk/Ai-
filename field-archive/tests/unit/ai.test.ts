@@ -107,8 +107,8 @@ const sizes = { analyzeMaxPx: 1024, analyzeMaxPxText: 1280 };
 describe('답 양식', () => {
   it('건축: 실내외 → 용도 → 재료 → 요소 칸, 객관식 칸은 그 기준의 단어만', () => {
     const s = buildSlotSchema('건축', vocab, true) as { properties: Record<string, any>; required: string[] };
-    expect(Object.keys(s.properties)).toEqual(['setting', 'program', 'materials', 'elements', 'ocr_text', 'title', 'description']);
-    expect(s.required).toHaveLength(7);
+    expect(Object.keys(s.properties)).toEqual(['setting', 'program', 'material_evidence', 'materials', 'elements', 'ocr_text', 'title', 'description']);
+    expect(s.required).toHaveLength(8);
     expect(s.properties.setting.enum).toEqual(['실내', '실외', '반외부']);
     expect(s.properties.program).toEqual({ type: 'string' }); // 단어장에 없는 공간도 쓸 수 있게 자유 답
     expect(s.properties.materials.maxItems).toBe(2);
@@ -195,7 +195,9 @@ describe('지시문', () => {
     expect(p).toContain('절대 추측하지 않는다');
     expect(p).toContain('빈칸이 틀린 답보다 낫습니다');
     expect(p).toContain('비슷한 목록 단어로 바꾸지 말고');
-    expect(p).toMatch(/materials:.*\n\s*고를 수 있는 단어: 노출콘크리트, 적벽돌/);
+    expect(p).toMatch(/materials:[^\n]*\n(?:\s*·[^\n]*\n)*\s*고를 수 있는 단어: 노출콘크리트, 적벽돌/);
+    expect(p).toContain('기본값은 빈 목록');
+    expect(p).toContain('거푸집 이음매');
     // 전시 단어 목록은 건축 지시문에 없다 (짧은 지시문 = 적은 토큰)
     expect(p).not.toContain('작품캡션');
     expect(p).not.toContain('standard_tags');
@@ -230,7 +232,7 @@ describe('지시문', () => {
   it('화면에서 추가한 단어도 지시문에 들어간다', () => {
     const data = structuredClone(seed);
     data.domains['건축']['사용자 추가'] = ['쪽마루'];
-    expect(buildPrompt('건축', new Vocabulary(data)).system).toMatch(/materials:.*\n.*쪽마루/);
+    expect(buildPrompt('건축', new Vocabulary(data)).system).toMatch(/고를 수 있는 단어: [^\n]*노출콘크리트[^\n]*쪽마루/);
   });
 });
 

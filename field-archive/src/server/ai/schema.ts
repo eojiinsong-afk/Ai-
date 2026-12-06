@@ -38,7 +38,7 @@ export function fieldLimitsFor(domain: Domain, short = false): FieldLimits {
  * 칸 순서도 의미가 있다: 건축은 실내외 → 용도 → 재료 → 요소를 먼저 정하고 제목을 쓰고,
  * 전시는 촬영 대상을 정한 뒤 사진 속 글자를 읽고 그 내용으로 태그·제목을 쓴다.
  */
-export function buildSlotSchema(domain: Domain, vocab: Vocabulary, restrict: boolean, limits?: FieldLimits): Record<string, unknown> {
+export function buildSlotSchema(domain: Domain, vocab: Vocabulary, restrict: boolean, limits?: FieldLimits, seed?: number): Record<string, unknown> {
   const len = (n: number | undefined) => (limits && n ? { maxLength: n } : {});
   const list = (words: string[]) => ({
     type: 'array',
@@ -55,16 +55,18 @@ export function buildSlotSchema(domain: Domain, vocab: Vocabulary, restrict: boo
       ? {
           shot_type: { type: 'string', enum: [...SHOT_TYPES] },
           ocr_text: text.ocr_text,
-          medium: list(slotWords(vocab, 'medium')),
-          themes: list(slotWords(vocab, 'themes')),
+          medium: list(slotWords(vocab, 'medium', seed)),
+          themes: list(slotWords(vocab, 'themes', seed)),
           title: text.title,
           description: text.description,
         }
       : {
           setting: { type: 'string', enum: [...SETTINGS] },
           program: { type: 'string', ...len(limits?.program) },
-          materials: list(slotWords(vocab, 'materials')),
-          elements: list(slotWords(vocab, 'elements')),
+          // 근거를 먼저 쓰고 재료를 고르게 한다 (근거가 비면 코드가 재료를 뺀다)
+          material_evidence: { type: 'string', maxLength: 80 },
+          materials: list(slotWords(vocab, 'materials', seed)),
+          elements: list(slotWords(vocab, 'elements', seed)),
           ocr_text: text.ocr_text,
           title: text.title,
           description: text.description,
@@ -81,6 +83,7 @@ const strList = z.preprocess(
 const rawSchema = z.object({
   setting: str,
   program: str,
+  material_evidence: z.preprocess((v) => (v === null || v === undefined ? undefined : typeof v === 'number' ? String(v) : v), z.string().optional()),
   materials: strList,
   elements: strList,
   shot_type: str,

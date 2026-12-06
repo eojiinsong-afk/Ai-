@@ -9,6 +9,8 @@ export interface PromptOptions {
   ocrMax?: number;
   /** 말 반복으로 끊긴 뒤 다시 시도: 더 짧게 */
   short?: boolean;
+  /** 단어 목록을 사진마다 다른 자리에서 시작하게 (맨 앞 단어 쏠림 막기) */
+  seed?: number;
 }
 
 /** 길이·반복 규칙 — 작은 모델이 같은 말을 끝없이 쓰지 않게 */
@@ -22,7 +24,7 @@ export function lengthRules(o: PromptOptions): string {
 
 /** 책 분야에 따라 지시문을 고른다 */
 export function buildPrompt(domain: Domain, vocab: Vocabulary, opts: PromptOptions = {}): { system: string; user: string } {
-  const base = domain === '전시' ? exhibitionSystemPrompt(vocab) : architectureSystemPrompt(vocab);
+  const base = domain === '전시' ? exhibitionSystemPrompt(vocab, opts.seed) : architectureSystemPrompt(vocab, opts.seed);
   return {
     system: opts.ocrMax || opts.short ? `${base}\n${lengthRules(opts)}` : base,
     user: USER_PROMPT,

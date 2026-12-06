@@ -6,6 +6,7 @@
  *  - 말 반복으로 끊김 / 답 길이 상한에 닿음 → "짧게" 지시와 살짝 다른 설정으로 한 번 더
  * 시간 초과는 다시 묻지 않는다 (또 120초를 기다리게 되므로).
  */
+import { createHash } from 'node:crypto';
 import type { AnalysisResult } from '../db/repo/photos';
 import type { Domain, Vocabulary } from '../vocab/vocabulary';
 import { AnalysisError } from './errors';
@@ -74,10 +75,12 @@ export async function analyzePhoto(
   const useLimits = opts.fieldLimits !== false;
   const numPredict = opts.numPredict?.[bookDomain];
   const maxAttempts = 1 + Math.max(0, opts.parseRetries ?? 1);
+  // 사진마다 단어 목록의 시작 자리를 바꾼다 (같은 사진은 늘 같은 순서)
+  const seed = createHash('sha1').update(image).digest().readUInt32BE(0);
 
   const requestFor = (short: boolean) => {
     const limits = useLimits ? fieldLimitsFor(bookDomain, short) : undefined;
-    const prompt = buildPrompt(bookDomain, vocab, { ocrMax: limits?.ocr, short });
+    const prompt = buildPrompt(bookDomain, vocab, { ocrMax: limits?.ocr, short, seed });
     const settings: GenerationSettings = {};
     if (opts.numCtx) settings.numCtx = opts.numCtx;
     if (numPredict) settings.numPredict = numPredict;
@@ -87,7 +90,7 @@ export async function analyzePhoto(
       system: prompt.system,
       user: prompt.user,
       imageBase64: prepared.base64,
-      schema: buildSlotSchema(bookDomain, vocab, restrict, limits),
+      schema: buildSlotSchema(bookDomain, vocab, restrict, limits, seed),
       settings,
       repetitionGuard: opts.repetitionGuard !== false,
       onText: opts.onText,

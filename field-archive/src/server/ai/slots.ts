@@ -40,19 +40,36 @@ export const OUTDOOR_ONLY = ['파사드', '외관', '가로경관', '광장', '�
 /** 실외 사진에 붙을 수 없는 태그 */
 export const INDOOR_ONLY = ['천장구조', '아트리움', '로비', '복도', '계단실', '천창', '간접조명', '석고보드', '창가'];
 
-/** 칸에서 고를 수 있는 단어 (단어장 묶음 이름을 바꿨다면 그 분야 전체) */
-export function slotWords(vocab: Vocabulary, slot: SlotName): string[] {
+/**
+ * 단어 목록을 사진마다 다른 자리에서 시작하게 돌린다.
+ * 작은 모델은 목록 맨 앞 단어(예전엔 늘 '노출콘크리트')를 관성으로 고르기 쉽다 → 맨 앞을 사진마다 바꾼다.
+ * seed 가 같으면 결과도 같다 (같은 사진은 같은 지시문).
+ */
+export function rotateWords<T>(words: readonly T[], seed: number | undefined): T[] {
+  if (!seed || words.length < 2) return [...words];
+  const k = Math.abs(Math.trunc(seed)) % words.length;
+  return [...words.slice(k), ...words.slice(0, k)];
+}
+
+/** 노출콘크리트는 거푸집 자국 같은 분명한 근거가 있을 때만 (회색 페인트·미장·석고와 헷갈리기 쉽다) */
+export const EXPOSED_CONCRETE = '노출콘크리트';
+export const CONCRETE_EVIDENCE = /거푸집|폼\s*타이|타이\s*홀|송판|타설|콜드\s*조인트|form\s*-?\s*tie|formwork|board[-\s]?marked/i;
+
+/** 칸에서 고를 수 있는 단어 (단어장 묶음 이름을 바꿨다면 그 분야 전체). seed 가 있으면 순서를 돌린다 */
+export function slotWords(vocab: Vocabulary, slot: SlotName, seed?: number): string[] {
   const { domain, groups } = SLOT_GROUPS[slot];
   const all = vocab.data.domains[domain] ?? {};
   const found = groups.filter((g) => g in all);
   const words = found.length ? [...found.flatMap((g) => all[g] ?? []), ...(all[USER_GROUP] ?? [])] : vocab.tagsOf(domain);
   const shotTags = Object.values(SHOT_TAG);
-  return [...new Set(words)].filter((w) => !shotTags.includes(w));
+  return rotateWords([...new Set(words)].filter((w) => !shotTags.includes(w)), seed);
 }
 
 export interface SlotAnswer {
   setting: string;
   program: string;
+  /** 재료를 고른 근거 (보이는 질감·이음매·자국). 이 칸을 답했는데 비어 있으면 재료 태그를 붙이지 않는다 */
+  material_evidence?: string;
   materials: string[];
   elements: string[];
   shot_type: string;
@@ -81,14 +98,20 @@ export interface AssembledTags {
  *  1. 칸마다 앞에서 2개까지만 (공간 이름은 1개)
  *  2. 단어장에 있으면(동의어 포함) 표준 태그, 없으면 보조 태그
  *  3. 실내·실외와 맞지 않는 태그, 촬영 대상과 맞지 않는 태그는 뺀다
+ *  4. 재료 근거 칸이 비어 있으면 재료는 빼고, 노출콘크리트는 거푸집 자국 같은 근거가 적혀 있을 때만 남긴다
+ *  태그가 0개여도 괜찮다 — 억지로 채우지 않는다.
  */
 export function assembleTags(a: SlotAnswer, vocab: Vocabulary, bookDomain: Domain): AssembledTags {
   const setting = (SETTINGS as readonly string[]).includes(a.setting.trim()) ? (a.setting.trim() as Setting) : null;
   const shot = (SHOT_TYPES as readonly string[]).includes(a.shot_type.trim()) ? (a.shot_type.trim() as ShotType) : null;
 
+  // 근거 칸을 답한 경우에만 근거 규칙을 쓴다 (예전 양식의 답은 그대로)
+  const evidence = typeof a.material_evidence === 'string' ? a.material_evidence.trim() : null;
+  const materials = evidence === '' || (evidence !== null && NONE.test(evidence)) ? [] : a.materials;
+
   const candidates: string[] = [];
-  if (bookDomain === '건축' || setting || a.program || a.materials.length || a.elements.length) {
-    candidates.push(...pick([a.program], 1), ...pick(a.materials), ...pick(a.elements));
+  if (bookDomain === '건축' || setting || a.program || materials.length || a.elements.length) {
+    candidates.push(...pick([a.program], 1), ...pick(materials), ...pick(a.elements));
   }
   if (shot) {
     const shotTag = SHOT_TAG[shot];
@@ -103,7 +126,8 @@ export function assembleTags(a: SlotAnswer, vocab: Vocabulary, bookDomain: Domai
   const blocked = new Set<string>(setting === '실내' ? OUTDOOR_ONLY : setting === '실외' ? INDOOR_ONLY : []);
   // 작품 사진이라면 캡션·서문 태그는 모순
   if (shot === '작품' || shot === '전시공간') for (const t of Object.values(SHOT_TAG)) blocked.add(t);
-  const removed = split.standard.filter((t) => blocked.has(t));
+  if (evidence !== null && !CONCRETE_EVIDENCE.test(evidence)) blocked.add(EXPOSED_CONCRETE);
+  const removed = [...a.materials.filter((m) => !materials.includes(m)).map((m) => cleanWord(String(m))), ...split.standard.filter((t) => blocked.has(t))];
 
   let domain: Domain | null = null;
   if (a.domain === '건축' || a.domain === '전시') domain = a.domain;
