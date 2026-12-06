@@ -504,3 +504,29 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 .map-pin.estimated:hover .pin-core,.map-pin.estimated.active .pin-core { background:rgba(242,57,32,.18); border-color:var(--signal); }
 .ledger-est { margin-right:6px; padding:1px 4px; border:1px dashed var(--signal); color:var(--signal); font-style:normal; font:8px var(--font-mono); letter-spacing:.08em; }
 .ledger-nogps-note { margin:0; padding:0 12px 8px; color:var(--paper-48); font:10px/1.5 var(--font-kr); }
+
+/* 02 TRACKS — 5열 그리드 (좁은 화면 4·3·2열) + 전체/폴더별 보기 */
+.tracks-main .photo-grid { grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.tracks-main .photo-card { aspect-ratio:1/1.08; }
+.tracks-main .photo-no { top:7px; left:7px; font-size:9px; }
+.tracks-main .photo-kind { top:6px; right:6px; padding:3px 4px; font-size:7px; }
+.tracks-main .photo-caption { left:7px; right:7px; bottom:7px; flex-direction:column; align-items:flex-start; gap:2px; }
+.tracks-main .photo-caption > * { max-width:100%; }
+.tracks-main .photo-caption strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+.tracks-main .photo-caption small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px; font-size:7px; }
+.tracks-main .photo-caption .photo-status { font-size:7px; }
+.tracks-main .photo-card .bracket { width:9px; height:9px; }
+.view-toggle { display:flex; justify-content:flex-end; align-items:center; gap:4px; padding:10px 0 0; }
+.view-toggle-label { margin-right:6px; color:var(--paper-48); font:8px var(--font-mono); letter-spacing:.16em; }
+.photo-folders { display:flex; flex-direction:column; gap:22px; padding-top:6px; }
+.folder-head { display:grid; grid-template-columns:auto minmax(0,auto) auto 1fr; align-items:center; gap:10px; padding:8px 0 0; }
+.folder-no { color:var(--signal); font:600 10px var(--font-display); letter-spacing:.06em; }
+.folder-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--paper); font:500 12px var(--font-kr); text-decoration:none; }
+.folder-title:hover { color:var(--signal); }
+.folder-meta { color:var(--paper-48); font:8px var(--font-mono); letter-spacing:.1em; white-space:nowrap; }
+.folder-rule { height:1px; background:linear-gradient(90deg,var(--paper-28),transparent); }
+.folder-group .photo-grid { padding-top:10px; }
+@media (max-width: 1180px) { .tracks-main .photo-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media (max-width: 900px) { .tracks-main .photo-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media (max-width: 760px) { .tracks-main .photo-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width: 480px) { .tracks-main .photo-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .folder-head { grid-template-columns:auto minmax(0,1fr) auto; } .folder-rule { display:none; } }

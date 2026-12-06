@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { centroid, project, toDms } from '../../src/web/lib/geo';
-import { filterTracks, queueProgress, recordNumbers, sortRecords, stamp, trackStatus } from '../../src/web/lib/records';
+import { filterTracks, groupTracksByRecord, queueProgress, recordNumbers, sortRecords, stamp, trackStatus } from '../../src/web/lib/records';
 
 const rec = (id: string, visitYm: string | null, createdAt = '2026-01-01') => ({ id, visitYm, createdAt });
 
@@ -52,5 +52,19 @@ describe('GPS', () => {
     expect(a).toEqual({ x: 10, y: 10 });
     expect(b).toEqual({ x: 90, y: 90 });
     expect(project([{ lat: 1, lng: 1 }])).toEqual([{ x: 50, y: 50 }]);
+  });
+});
+
+describe('02 TRACKS 폴더별 보기', () => {
+  it('레코드마다 묶고, 사진 번호는 전체 순서 그대로, 묶음은 레코드 번호 순서', () => {
+    const t = (id: string, bookId: string) => ({ id, bookId });
+    const list = [t('a', 'B2'), t('b', 'B1'), t('c', 'B2'), t('d', 'B3')];
+    const no: Record<string, string> = { B1: '001', B2: '002', B3: '003' };
+    const g = groupTracksByRecord(list, (id) => no[id] ?? '999');
+    expect(g.map((x) => x.bookId)).toEqual(['B1', 'B2', 'B3']);
+    expect(g[1]!.items.map((x) => [x.track.id, x.index])).toEqual([['a', 1], ['c', 3]]);
+    // 순서 정보가 없으면 처음 나온 순서
+    expect(groupTracksByRecord(list).map((x) => x.bookId)).toEqual(['B2', 'B1', 'B3']);
+    expect(groupTracksByRecord([])).toEqual([]);
   });
 });

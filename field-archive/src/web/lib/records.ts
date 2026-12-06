@@ -41,6 +41,29 @@ export function filterTracks<T extends TrackLike>(tracks: readonly T[], filter: 
   return tracks.filter((t) => (t.domain ?? recordDomain(t)) === want);
 }
 
+export type TrackView = 'all' | 'folder';
+
+/**
+ * 폴더(레코드)별 보기: 사진을 레코드마다 묶는다. 사진 번호(index)는 전체 목록 순서 그대로 둔다.
+ * 묶음 순서는 order(레코드 번호 등) 오름차순, 같으면 처음 나온 순서.
+ */
+export function groupTracksByRecord<T extends { bookId: string }>(tracks: readonly T[], order: (bookId: string) => string | number = () => 0) {
+  const groups = new Map<string, Array<{ track: T; index: number }>>();
+  tracks.forEach((track, i) => {
+    const g = groups.get(track.bookId);
+    if (g) g.push({ track, index: i + 1 });
+    else groups.set(track.bookId, [{ track, index: i + 1 }]);
+  });
+  const seen = [...groups.keys()];
+  return [...groups]
+    .map(([bookId, items]) => ({ bookId, items }))
+    .sort((a, b) => {
+      const oa = order(a.bookId);
+      const ob = order(b.bookId);
+      return oa < ob ? -1 : oa > ob ? 1 : seen.indexOf(a.bookId) - seen.indexOf(b.bookId);
+    });
+}
+
 /** 짧은 분야 표시 (카드 구석): ARCH / EXH */
 export const kindLabel = (d: string | null | undefined) => (d === '전시' ? 'EXH' : d === '건축' ? 'ARCH' : '—');
 /** 긴 분야 표시 (조사서): ARCHITECTURE / EXHIBITION */
