@@ -568,3 +568,20 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 @media (prefers-reduced-motion: reduce) { .sound-toggle .sound-bars i { animation:none !important; height:6px; } }
 .laser-toggle { white-space:nowrap; flex:0 0 auto; }
 @media (max-width: 1280px) { .sound-toggle > span:last-child { display:none; } .sound-toggle { padding:0 9px; } }
+
+/* 위치 진단: NO GPS 이유 줄, KAKAO DIAG 패널 */
+.ledger-why { display:block; margin-top:3px; color:var(--paper-70); font:10px/1.45 var(--font-kr); white-space:normal; }
+.ledger-why b { margin-right:4px; color:var(--signal); font:600 8px var(--font-mono); letter-spacing:.1em; }
+.diag-btn { margin-right:8px; }
+.diag-btn.warn { color:var(--signal); border-color:var(--signal); }
+.kakao-diag { position:relative; z-index:20; margin:10px 0 12px; padding:12px 14px; border:1px solid var(--paper-28); border-top:2px solid var(--signal); background:rgba(5,13,27,.94); }
+.diag-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; color:var(--signal); font:600 9px var(--font-mono); letter-spacing:.16em; }
+.diag-head button { border:0; background:transparent; color:var(--paper-70); font-size:16px; cursor:pointer; }
+.diag-row { display:grid; grid-template-columns:10px 130px minmax(0,1fr); align-items:start; gap:8px; padding:6px 0; border-top:1px solid var(--paper-16); font:11px/1.5 var(--font-kr); color:var(--paper-90); }
+.diag-k { color:var(--paper-48); font:9px var(--font-mono); letter-spacing:.08em; padding-top:2px; }
+.diag-dot { width:7px; height:7px; margin-top:5px; border:1px solid var(--paper-48); }
+.diag-dot.ok { background:#59d38c; border-color:#59d38c; box-shadow:0 0 6px #59d38c; }
+.diag-dot.bad { background:var(--signal); border-color:var(--signal); box-shadow:0 0 6px var(--signal); }
+.diag-v code, .diag-note code { padding:1px 4px; background:var(--paper-05); font:10px var(--font-mono); }
+.diag-test { margin-left:6px; padding:2px 7px; border:1px solid var(--signal); background:transparent; color:var(--signal); font:9px var(--font-mono); cursor:pointer; }
+.diag-note { margin:8px 0 0; color:var(--paper-70); font:10px/1.6 var(--font-kr); }

@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractDominantColors, kMeansColors } from '../../src/server/images/colors';
 import { decodeHeic, shouldUseSips } from '../../src/server/images/decode-heic';
 import { detectImage, summarizeSkipped } from '../../src/server/images/detect';
-import { parseExifDate, parseGps, readPhotoMetadata } from '../../src/server/images/exif';
+import { diagnoseGps, parseExifDate, parseGps, readPhotoMetadata } from '../../src/server/images/exif';
+import { summarizeGpsNotes } from '../../src/server/images/gps-note';
 import { fingerprint } from '../../src/server/images/fingerprint';
 import { extractHeifExif } from '../../src/server/images/heif-exif';
 import { type ProcessOptions, type ProcessedPhoto, processPhoto, UnsupportedFileError } from '../../src/server/images/pipeline';
@@ -370,6 +371,23 @@ describe('사진 정보 해석 세부', () => {
     });
     expect(parseGps({ GPSLatitude: [0, 0, 0], GPSLongitude: [0, 0, 0] })).toBeNull();
     expect(parseGps({})).toBeNull();
+  });
+
+  it('위치가 없는 이유를 가려낸다 (진단)', () => {
+    const d = (raw: Record<string, unknown>) => diagnoseGps(raw, parseGps(raw)).note;
+    expect(d({ Make: 'RICOH', Model: 'GR III' })).toBe('no_gps_tags');
+    expect(d({ Make: 'Canon', GPSVersionID: '2.2.0.0' })).toBe('gps_no_fix');
+    expect(d({ GPSLatitude: [0, 0, 0], GPSLongitude: [0, 0, 0], GPSLatitudeRef: 'N', GPSLongitudeRef: 'E' })).toBe('zero');
+    expect(d({ GPSLatitude: 'abc', GPSLongitude: 'def' })).toBe('invalid');
+    const ok = diagnoseGps({ GPSLatitude: [37, 34, 46.56], GPSLatitudeRef: 'N', GPSLongitude: [126, 58, 37.2], GPSLongitudeRef: 'E' }, parseGps({ GPSLatitude: [37, 34, 46.56], GPSLatitudeRef: 'N', GPSLongitude: [126, 58, 37.2], GPSLongitudeRef: 'E' }));
+    expect(ok.note).toBe('ok');
+    expect(ok.raw).toContain('GPSLatitudeRef=N');
+    expect(summarizeGpsNotes(['no_exif', 'no_exif', 'no_gps_tags', undefined])).toBe('카메라 정보 없음 2장 · 위치 항목 없음 1장 · 이유 모름(예전에 올린 사진) 1장');
+  });
+
+  it('카메라 정보가 아예 없는 사진은 no_exif', async () => {
+    const plain = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    expect((await readPhotoMetadata(plain, 'jpeg')).gpsNote).toBe('no_exif');
   });
 
   it('위치: 카메라마다 다른 적는 방식도 읽는다', () => {

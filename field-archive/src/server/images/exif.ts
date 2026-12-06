@@ -7,6 +7,7 @@ import exifr from 'exifr';
 type ExifrOptions = Exclude<Parameters<typeof exifr.parse>[1], boolean | undefined | string[]>;
 import type { ImageKind } from './detect';
 import { extractHeifExif } from './heif-exif';
+import type { GpsNote } from './gps-note';
 
 export interface GpsPoint {
   lat: number;
@@ -28,6 +29,10 @@ export interface PhotoMetadata {
   lensModel: string | null;
   /** 사진 정보 덩어리를 찾았는지 */
   exifFound: boolean;
+  /** 위치를 읽은 결과 (없다면 그 이유) */
+  gpsNote: GpsNote;
+  /** 원본에 적힌 위치 값 그대로 (진단용, 짧게) — 없으면 null */
+  gpsRaw: string | null;
 }
 
 const EMPTY: PhotoMetadata = {
@@ -39,6 +44,8 @@ const EMPTY: PhotoMetadata = {
   model: null,
   lensModel: null,
   exifFound: false,
+  gpsNote: 'no_exif',
+  gpsRaw: null,
 };
 
 const EXIFR_OPTIONS: ExifrOptions = {
@@ -157,17 +164,41 @@ export function parseGps(raw: Raw): GpsPoint | null {
   return { lat: round(lat), lng: round(lng), alt: alt === null ? null : Math.round(alt * 10) / 10 };
 }
 
+const short = (v: unknown) => {
+  const s = Array.isArray(v) ? `[${v.join(', ')}]` : typeof v === 'object' && v ? JSON.stringify(v) : String(v);
+  return s.length > 40 ? `${s.slice(0, 39)}…` : s;
+};
+
+/** 위치를 왜 못 읽었는지 + 원본 값 (photo:check · 조사서에 보여 준다) */
+export function diagnoseGps(raw: Raw, gps: GpsPoint | null): { note: GpsNote; raw: string | null } {
+  const keys = ['GPSLatitude', 'GPSLatitudeRef', 'GPSLongitude', 'GPSLongitudeRef', 'latitude', 'longitude'].filter((k) => raw[k] !== undefined && raw[k] !== null);
+  const rawText = keys.length ? keys.map((k) => `${k}=${short(raw[k])}`).join('; ') : null;
+  if (gps) return { note: 'ok', raw: rawText };
+  const hasGpsBlock = Object.keys(raw).some((k) => /^GPS/.test(k)) || keys.length > 0;
+  if (!hasGpsBlock) return { note: 'no_gps_tags', raw: null };
+  const la = toDecimal(raw.GPSLatitude);
+  const lo = toDecimal(raw.GPSLongitude);
+  const hasLatLng = (raw.GPSLatitude !== undefined && raw.GPSLongitude !== undefined) || (typeof raw.latitude === 'number' && typeof raw.longitude === 'number');
+  if (!hasLatLng) return { note: 'gps_no_fix', raw: rawText };
+  if ((la && lo && la.value === 0 && lo.value === 0) || (raw.latitude === 0 && raw.longitude === 0)) return { note: 'zero', raw: rawText };
+  return { note: 'invalid', raw: rawText };
+}
+
 function toMetadata(raw: Raw): PhotoMetadata {
   const o = Number(raw.Orientation);
+  const gps = parseGps(raw);
+  const diag = diagnoseGps(raw, gps);
   return {
     capturedAt: parseExifDate(raw.DateTimeOriginal) ?? parseExifDate(raw.CreateDate),
     capturedOffset: parseOffset(raw.OffsetTimeOriginal) ?? parseOffset(raw.OffsetTime),
-    gps: parseGps(raw),
+    gps,
     orientation: Number.isInteger(o) && o >= 1 && o <= 8 ? o : 1,
     make: text(raw.Make),
     model: text(raw.Model),
     lensModel: text(raw.LensModel),
     exifFound: true,
+    gpsNote: diag.note,
+    gpsRaw: diag.raw,
   };
 }
 

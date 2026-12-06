@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import type { Db } from '../db/db';
-import { DuplicatePhotoError, type DuplicateInfo, fillMissingGps, findByFingerprint, insertPhoto, type Photo } from '../db/repo/photos';
+import { DuplicatePhotoError, type DuplicateInfo, fillMissingGps, findByFingerprint, noteMissingGps, insertPhoto, type Photo } from '../db/repo/photos';
 import { detectImage } from '../images/detect';
 import { readPhotoMetadata } from '../images/exif';
 import { type ProcessOptions, processPhoto, UnsupportedFileError } from '../images/pipeline';
@@ -34,8 +34,12 @@ export async function ingestPhoto(ctx: IngestContext, bookId: string, bytes: Buf
       // 예전에 위치를 못 읽은 사진이면, 이번에 읽은 위치로 채운다 (같은 원본 폴더를 다시 놓기)
       const det = detectImage(bytes, name);
       const meta = det.supported ? await readPhotoMetadata(bytes, det.kind) : null;
-      const gpsFilled = meta?.gps ? (fillMissingGps(ctx.db, existing.photoId, meta.gps) ?? undefined) : undefined;
-      const message = gpsFilled ? `이미 '${existing.bookLabel}' 책에 있음 · 위치 정보를 채웠습니다` : `이미 '${existing.bookLabel}' 책에 있음`;
+      const gpsFilled = meta?.gps
+        ? (fillMissingGps(ctx.db, existing.photoId, meta.gps) ?? undefined)
+        : meta
+          ? (noteMissingGps(ctx.db, existing.photoId, meta) ?? undefined)
+          : undefined;
+      const message = gpsFilled && meta?.gps ? `이미 '${existing.bookLabel}' 책에 있음 · 위치 정보를 채웠습니다` : `이미 '${existing.bookLabel}' 책에 있음`;
       return { status: 'duplicate', filename: name, existing, message, ...(gpsFilled ? { gpsFilled } : {}) };
     }
     const photo = insertPhoto(ctx.db, ctx.dataDir, bookId, name, r);

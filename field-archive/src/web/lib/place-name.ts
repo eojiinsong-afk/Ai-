@@ -70,21 +70,29 @@ export interface PlaceResult {
 const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase();
 
 /**
- * 검색 결과 중 믿을 만한 첫 장소: 찾은 말의 낱말(2글자 이상)이 장소 이름에 들어 있어야 한다.
- * (사람 이름·일반 낱말로 엉뚱한 가게가 나오는 것을 막는다)
+ * 검색 결과 중 믿을 만한 첫 장소.
+ *  1순위 'name'    — 찾은 말의 낱말(2글자 이상)이 모두 장소 이름에 들어 있거나, 장소 이름 전체가 찾은 말에 들어 있음
+ *  2순위 'address' — 이름은 다르지만 찾은 말의 고유한 낱말(동네·길 이름 등)이 주소에 들어 있음 ("을지로 골목" → 서울 중구 을지로3가)
+ * (사람 이름·일반 낱말로 엉뚱한 곳이 나오는 것을 막는다)
  */
-export function pickPlace(query: string, results: readonly PlaceResult[]): PlaceResult | null {
+export function pickPlaceWhy(query: string, results: readonly PlaceResult[]): { hit: PlaceResult; why: 'name' | 'address' } | null {
   const words = query.split(/\s+/).map(squash).filter((w) => [...w].length >= 2);
   if (!words.length) return null;
-  for (const r of results) {
+  const valid = results.filter((r) => Number.isFinite(Number(r.y)) && Number.isFinite(Number(r.x)) && r.y !== '' && r.x !== '');
+  for (const r of valid) {
     const name = squash(r.place_name);
-    const lat = Number(r.y);
-    const lng = Number(r.x);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-    // 모든 낱말이 이름에 있거나, 이름 전체가 찾은 말에 들어 있으면
-    if (words.every((w) => name.includes(w)) || (name.length >= 2 && squash(query).includes(name))) return r;
+    if (words.every((w) => name.includes(w)) || (name.length >= 2 && squash(query).includes(name))) return { hit: r, why: 'name' };
+  }
+  const proper = words.filter((w) => !GENERIC.has(w) && !/^(골목|거리|일대|주변|근처|동네|시장|공원)$/.test(w));
+  for (const r of valid) {
+    const addr = squash(`${r.address_name} ${r.road_address_name ?? ''}`);
+    if (proper.some((w) => addr.includes(w))) return { hit: r, why: 'address' };
   }
   return null;
+}
+
+export function pickPlace(query: string, results: readonly PlaceResult[]): PlaceResult | null {
+  return pickPlaceWhy(query, results)?.hit ?? null;
 }
 
 /** 지번 주소 → 동네 이름 "서울 종로구 원서동 219" → "서울 종로구 원서동" */

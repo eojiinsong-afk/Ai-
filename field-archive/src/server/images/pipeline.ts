@@ -9,6 +9,7 @@ import { type DominantColor, extractDominantColors } from './colors';
 import { type DetectResult, detectImage, type ImageKind } from './detect';
 import { decodeHeic, type HeicDecoderSetting } from './decode-heic';
 import { type PhotoMetadata, readPhotoMetadata } from './exif';
+import { GPS_NOTE_TEXT } from './gps-note';
 import { fingerprint as makeFingerprint } from './fingerprint';
 import { type RenderedImage, renderOutputs } from './normalize';
 
@@ -130,7 +131,7 @@ export async function processPhoto(bytes: Buffer, filename: string, opts: Proces
 
   if (!meta.capturedAt)
     warnings.push({ code: 'no_captured_at', message: '촬영 시각 정보가 없습니다 (책의 연월은 폴더 이름이나 다른 사진으로 정합니다)' });
-  if (!meta.gps) warnings.push({ code: 'no_gps', message: '위치 정보가 없습니다 (지도에서 직접 지정할 수 있습니다)' });
+  if (!meta.gps) warnings.push({ code: 'no_gps', message: `위치 정보가 없습니다 — ${meta.gpsNote !== 'ok' ? GPS_NOTE_TEXT[meta.gpsNote].long : ''}`.replace(/ — $/, '') });
 
   return {
     status: 'processed',

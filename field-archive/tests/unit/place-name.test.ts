@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimatedPlace, filenameQueries, needsPlaceLookup, pickPlace, placeQueries, regionFromAddress, titleQueries } from '../../src/web/lib/place-name';
+import { pickPlaceWhy, estimatedPlace, filenameQueries, needsPlaceLookup, pickPlace, placeQueries, regionFromAddress, titleQueries } from '../../src/web/lib/place-name';
 
 describe('이름으로 장소 찾기', () => {
   it('레코드 이름에서 날짜·기록용 말을 떼어 찾아 볼 말을 만든다', () => {
@@ -23,6 +23,11 @@ describe('이름으로 장소 찾기', () => {
     expect(pickPlace('리움미술관', [r('삼성미술관 리움')])).toBeNull();
     expect(pickPlace('리움미술관', [r('리움')])?.place_name).toBe('리움');
     expect(pickPlace('경복궁', [{ ...r('경복궁'), x: 'NaN' }])).toBeNull();
+    // 이름은 다르지만 동네 이름이 주소에 맞으면 받는다 (2순위)
+    const eulji = { place_name: '을지면옥', address_name: '서울 중구 입정동 177', road_address_name: '서울 중구 을지로 지하 3', x: '126.99', y: '37.566' };
+    expect(pickPlaceWhy('을지로 골목', [eulji])).toMatchObject({ why: 'address' });
+    // '골목' 같은 일반 낱말만 주소에 맞는 건 받지 않는다
+    expect(pickPlaceWhy('골목 산책길', [{ ...eulji, address_name: '서울 골목동' }])).toBeNull();
   });
 
   it('주소는 동네까지만, 다시 찾을지 판단, 저장값 읽기', () => {

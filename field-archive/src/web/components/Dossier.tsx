@@ -1,3 +1,4 @@
+import { GPS_NOTE_TEXT, type GpsNote } from '../../server/images/gps-note';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api, type Domain, fileUrl, type Photo, type PhotoDetail } from '../lib/api';
@@ -127,6 +128,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
   const fail = st === 'failed' ? failureInfo(photo) : null;
   const m = photo.metadata;
   const gps = m.gps ?? null;
+  const note = (m as { gpsNote?: GpsNote }).gpsNote;
   const cam = [m.make, m.model && m.make && m.model.startsWith(m.make) ? m.model.slice(m.make.length).trim() : m.model].filter(Boolean).join(' ');
 
   // 조사서 표: 시안의 DATE · LOCATION · CAMERA · DOMAIN 에 AI 가 고른 공간 유형/매체를 더한다
@@ -136,7 +138,16 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
   const medium = photo.tags.filter((t) => group('전시', '작품·전시 매체').has(t));
   const rows: Array<[string, React.ReactNode]> = [
     ['DATE', stamp(photo.capturedAt) || 'NOT RECORDED'],
-    ['LOCATION', gps ? `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}${gps.alt !== null ? ` / ${gps.alt}M` : ''}` : 'NOT RECORDED'],
+    [
+      'LOCATION',
+      gps ? (
+        `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}${gps.alt !== null ? ` / ${gps.alt}M` : ''}`
+      ) : (
+        <span title={note && note !== 'ok' ? GPS_NOTE_TEXT[note].long : '예전에 올린 사진이라 이유를 모릅니다. 원본을 다시 끌어다 놓으면 확인합니다.'}>
+          NOT RECORDED · {note && note !== 'ok' ? GPS_NOTE_TEXT[note].short : '이유 모름'}
+        </span>
+      ),
+    ],
     ['CAMERA', [cam, m.lensModel].filter(Boolean).join(' / ') || 'NOT RECORDED'],
     ['DOMAIN', domainWord(domain)],
   ];

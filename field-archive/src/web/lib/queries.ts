@@ -1,4 +1,5 @@
 /** 여러 화면이 함께 쓰는 서버 질의 */
+import type { GpsNote } from '../../server/images/gps-note';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, type Photo, type SearchParams } from './api';
@@ -34,6 +35,22 @@ export function useRecordPlaces() {
       else byBook.set(p.bookId, { points: [g], first: p });
     }
     return new Map([...byBook].map(([id, e]) => [id, { center: centroid(e.points)!, count: e.points.length, firstPhotoId: e.first.id }]));
+  }, [data]);
+}
+
+/** 위치 없는 사진들의 '없는 이유' (레코드마다) — NO GPS 칸에 보여 준다 */
+export function useBookGpsNotes() {
+  const { data } = useAllTracks();
+  return useMemo(() => {
+    const m = new Map<string, Array<GpsNote | undefined>>();
+    for (const p of data?.items ?? []) {
+      if (p.metadata.gps) continue;
+      const note = (p.metadata as { gpsNote?: GpsNote }).gpsNote;
+      const list = m.get(p.bookId);
+      if (list) list.push(note);
+      else m.set(p.bookId, [note]);
+    }
+    return m;
   }, [data]);
 }
 

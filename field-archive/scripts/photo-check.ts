@@ -9,6 +9,7 @@ import { ConfigError, loadConfig } from '../src/server/config';
 import { ensureDataDir } from '../src/server/data-dir';
 import { summarizeSkipped, detectImage, type DetectResult } from '../src/server/images/detect';
 import { processPhoto, UnsupportedFileError } from '../src/server/images/pipeline';
+import { GPS_NOTE_TEXT, type GpsNote, summarizeGpsNotes } from '../src/server/images/gps-note';
 
 const kb = (n: number) =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : `${n}B`;
@@ -63,6 +64,7 @@ async function main() {
   const files = collect(inputs);
   const detections: DetectResult[] = [];
   let ok = 0;
+  const notes: GpsNote[] = [];
   console.log(`\n사진 처리 확인 — ${files.length}개 파일\n`);
 
   for (const file of files) {
@@ -85,6 +87,7 @@ async function main() {
       ok++;
 
       const m = r.metadata;
+      notes.push(m.gpsNote);
       const when = m.capturedAt ? `${m.capturedAt.replace('T', ' ')}${m.capturedOffset ? ` (${m.capturedOffset})` : ''}` : '없음';
       const where = m.gps ? `${m.gps.lat}, ${m.gps.lng}${m.gps.alt !== null ? ` · 고도 ${m.gps.alt}m` : ''}` : '없음';
       const orig = m.originalWidth ? `${m.originalWidth}×${m.originalHeight} → ` : '';
@@ -92,6 +95,8 @@ async function main() {
       console.log(`   종류      ${m.sourceKind.toUpperCase()} (변환: ${m.decoder})${m.model ? ` · ${m.make ?? ''} ${m.model}`.replace('  ', ' ') : ''}`);
       console.log(`   촬영 시각  ${when}`);
       console.log(`   위치      ${where}`);
+      if (!m.gps) console.log(`   위치 진단  ${m.gpsNote !== 'ok' ? GPS_NOTE_TEXT[m.gpsNote].short : '?'}${m.gpsRaw ? ` · 원본 값: ${m.gpsRaw}` : ''}`);
+      else if (m.gpsRaw) console.log(`   원본 값    ${m.gpsRaw}`);
       console.log(`   회전      ${ORIENTATION_LABEL[m.orientation] ?? m.orientation} → 똑바로 세움`);
       console.log(`   크기      ${orig}${r.width}×${r.height} (썸네일 ${r.thumbnail.width}×${r.thumbnail.height})`);
       console.log(`   용량      ${kb(r.originalBytes)} → ${kb(r.outputBytes)} (${Math.round((r.outputBytes / r.originalBytes) * 100)}%)`);
@@ -107,6 +112,11 @@ async function main() {
 
   const skipped = summarizeSkipped(detections);
   console.log(`완료: ${ok}장 처리${skipped ? ` · ${skipped}` : ''}`);
+  const missing = notes.filter((n): n is Exclude<GpsNote, 'ok'> => n !== 'ok');
+  if (notes.length) {
+    console.log(`위치: ${notes.length - missing.length}/${notes.length}장 읽음${missing.length ? ` · 없음 — ${summarizeGpsNotes(missing)}` : ''}`);
+    for (const n of new Set(missing)) console.log(`   · ${GPS_NOTE_TEXT[n].short}: ${GPS_NOTE_TEXT[n].long}`);
+  }
   console.log(`결과 사진 폴더: ${outDir}\n`);
 }
 

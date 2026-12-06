@@ -4,10 +4,12 @@ import { PageHeading } from '../components/Shell';
 import { api, type BookSummary } from '../lib/api';
 import { type CrateDomain, filterRecords, readPref, safeStorage } from '../lib/crate';
 import { type LatLng, latDms, project } from '../lib/geo';
-import { type KakaoMaps, type KMap, loadKakao, searchPlaces } from '../lib/kakao';
+import { KakaoLoadError, type KakaoMaps, type KMap, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
+import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
+import { summarizeGpsNotes } from '../../server/images/gps-note';
 import { boundsOf, clusterPoints, needsGeocode, type PinCluster, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
-import { useBookFilenames, useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
-import { estimatedPlace, needsPlaceLookup, pickPlace, placeQueries, regionFromAddress } from '../lib/place-name';
+import { useBookFilenames, useBookGpsNotes, useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
+import { estimatedPlace, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFromAddress } from '../lib/place-name';
 import { domainWord, kindLabel, pad, sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { useUi } from '../lib/store';
@@ -26,7 +28,7 @@ const CARD_SPACE = 280;
 
 /** estimated: 사진 GPS 가 아니라 레코드·파일 이름으로 카카오에서 찾은 추정 위치 */
 type Place = { center: LatLng; count: number; firstPhotoId?: string; estimated?: { place: string; query: string } };
-type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'schematic'; why: 'nokey' | 'offline' };
+type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'schematic'; why: 'nokey' | 'offline'; code: KakaoLoadFail };
 /** 핀 하나 = 레코드 하나의 화면 위치 (px) */
 type Pos = Map<string, { x: number; y: number }>;
 
@@ -39,6 +41,9 @@ export function MapView() {
   const numbers = useRecordNumbers();
   const gpsPlaces = useRecordPlaces();
   const filenames = useBookFilenames();
+  const gpsNotes = useBookGpsNotes();
+  const [lookups, setLookups] = useState<Record<string, LookupOutcome>>({});
+  const [diagOpen, setDiagOpen] = useState(false);
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: Infinity });
   const [domain, setDomainState] = useState<CrateDomain>(() => readPref(DOMAIN_KEY, ['all', 'arch', 'exh'], 'all'));
   const setDomain = (d: CrateDomain) => {
@@ -74,19 +79,22 @@ export function MapView() {
   const [mode, setMode] = useState<Mode>({ kind: 'loading' });
   useEffect(() => {
     if (config.isPending) return;
-    if (!key) return setMode({ kind: 'schematic', why: 'nokey' });
+    if (!key) {
+      kakaoLog('info', `카카오 키 없음 — 도식 지도판으로 표시 (${LOAD_FAIL_TEXT.no_key})`);
+      return setMode({ kind: 'schematic', why: 'nokey', code: 'no_key' });
+    }
     let alive = true;
     setMode({ kind: 'loading' });
     loadKakao(key)
       .then((maps) => alive && setMode({ kind: 'kakao', maps }))
-      .catch(() => alive && setMode({ kind: 'schematic', why: 'offline' }));
+      .catch((err) => alive && setMode({ kind: 'schematic', why: 'offline', code: err instanceof KakaoLoadError ? err.code : 'script_error' }));
     return () => {
       alive = false;
     };
   }, [key, config.isPending]);
 
   useReverseGeocode(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces);
-  usePlaceLookup(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces, filenames);
+  usePlaceLookup(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces, filenames, (id, o) => setLookups((s) => ({ ...s, [id]: o })));
 
   const open = (bookId: string) => {
     const place = places.get(bookId);
@@ -132,12 +140,16 @@ export function MapView() {
           </div>
         </div>
         <div className="right">
+          <button type="button" className={`filter-tab diag-btn${diagOpen ? ' active' : ''}${mode.kind === 'schematic' && mode.why === 'offline' ? ' warn' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
+            KAKAO DIAG
+          </button>
           <span className={`map-mode${mode.kind === 'kakao' ? ' live' : ''}`}>
             <i />
             {mode.kind === 'kakao' ? 'KAKAO MAP' : mode.kind === 'loading' ? 'CONNECTING…' : 'SCHEMATIC'}
           </span>
         </div>
       </div>
+      {diagOpen && <KakaoDiag mode={mode} hasKey={!!key} keyHead={key ? `${key.slice(0, 4)}…${key.slice(-2)}` : null} lookups={lookups} onClose={() => setDiagOpen(false)} />}
       <div className="map-layout">
         {mode.kind === 'kakao' ? (
           <KakaoBoard maps={mode.maps} {...boardProps} />
@@ -192,6 +204,17 @@ export function MapView() {
                     <span>
                       <span className="ledger-name">{b.title}</span>
                       <span className="ledger-meta">LOCATION NOT RECORDED / {kindLabel(b.category)}</span>
+                      <span className="ledger-why">
+                        <b>사진</b> {b.photoCount === 0 ? '사진 없음' : summarizeGpsNotes(gpsNotes.get(b.id) ?? [])}
+                      </span>
+                      <span className="ledger-why">
+                        <b>이름 검색</b>{' '}
+                        {mode.kind === 'kakao'
+                          ? (lookups[b.id]?.message ?? (placeQueries(b.title, filenames.get(b.id) ?? []).length ? '찾는 중…' : '레코드·파일 이름에서 장소 이름을 찾지 못함'))
+                          : mode.kind === 'loading'
+                            ? '카카오 연결 중…'
+                            : `안 함 — ${LOAD_FAIL_TEXT[mode.code]}`}
+                      </span>
                     </span>
                     <span className="ledger-arrow">↗</span>
                   </button>
@@ -636,39 +659,133 @@ function useReverseGeocode(maps: KakaoMaps | null, books: BookSummary[], places:
 }
 
 /**
- * 사진에 GPS 가 하나도 없는 레코드: 레코드 이름 → 파일 이름 순서로 카카오 장소 검색을 해 보고,
- * 이름이 맞는 장소를 찾으면 '추정 위치'로 저장한다. 화면을 연 동안 레코드마다 한 번만, 하나씩.
+ * 사진에 GPS 가 하나도 없는 레코드: 레코드 이름 → 파일 이름 순서로 카카오 장소 검색(안 되면 주소 검색)을 해 보고,
+ * 이름·주소가 맞는 장소를 찾으면 '추정 위치'로 저장한다. 화면을 연 동안 레코드마다 한 번만, 하나씩.
+ * 결과(찾음 / 결과 없음 / 거절됨 …)는 NO GPS 칸과 브라우저 콘솔에 남긴다.
  */
-function usePlaceLookup(maps: KakaoMaps | null, books: BookSummary[], gpsPlaces: Map<string, Place>, filenames: Map<string, string[]>) {
+function usePlaceLookup(
+  maps: KakaoMaps | null,
+  books: BookSummary[],
+  gpsPlaces: Map<string, Place>,
+  filenames: Map<string, string[]>,
+  report: (bookId: string, o: LookupOutcome) => void,
+) {
   const tried = useRef(new Set<string>());
   const running = useRef(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!maps || running.current) return;
     const todo = books.flatMap((b) => {
       if (gpsPlaces.has(b.id) || tried.current.has(b.id) || b.photoCount === 0) return [];
       const queries = placeQueries(b.title, filenames.get(b.id) ?? []);
-      return needsPlaceLookup(b.locationAddress, queries) ? [{ b, queries }] : [];
+      if (!queries.length) {
+        tried.current.add(b.id);
+        report(b.id, summarizeLookup([], null));
+        return [];
+      }
+      if (!needsPlaceLookup(b.locationAddress, queries)) {
+        const e = estimatedPlace(b.locationAddress);
+        if (e) report(b.id, { status: 'found', message: `"${e.query}" → ${e.place}`, tried: [e.query] });
+        tried.current.add(b.id);
+        return [];
+      }
+      return [{ b, queries }];
     });
     if (!todo.length) return;
     running.current = true;
     void (async () => {
       for (const { b, queries } of todo) {
         tried.current.add(b.id);
+        const tries: Array<{ query: string; status: PlaceSearchStatus; count: number }> = [];
+        let found: { place: string; query: string; why: 'name' | 'address' } | null = null;
         try {
           for (const q of queries) {
-            const hit = pickPlace(q, await searchPlaces(maps, q));
-            if (!hit) continue;
+            const r = await searchPlacesDetailed(maps, q);
+            tries.push({ query: q, status: r.status, count: r.results.length });
+            let pick = pickPlaceWhy(q, r.results);
+            if (!pick && r.status !== 'ERROR') {
+              // 장소 이름으로 못 찾으면 주소로 ("성수동", "을지로3가")
+              const a = await searchAddress(maps, q);
+              if (a.results.length) pick = { hit: a.results[0]!, why: 'address' };
+            }
+            if (!pick) continue;
+            const hit = pick.hit;
             const region = regionFromAddress(hit.address_name || hit.road_address_name || '') || hit.place_name;
             await api.updateBook(b.id, {
               locationAddress: { region, lat: Number(hit.y), lng: Number(hit.x), source: 'kakao-place', place: hit.place_name, query: q, at: new Date().toISOString() },
             });
+            found = { place: hit.place_name, query: q, why: pick.why };
             break;
           }
-        } catch {
-          /* 다음에 화면을 열 때 다시 */
+        } catch (err) {
+          kakaoLog('warn', '추정 위치 저장 실패', b.title, err);
         }
+        const outcome = summarizeLookup(tries, found);
+        kakaoLog(outcome.status === 'error' ? 'warn' : 'info', `이름 검색 [${b.title}] ${outcome.status}: ${outcome.message}`, { tried: outcome.tried });
+        report(b.id, outcome);
       }
       running.current = false;
+      setTick((t) => t + 1);
     })();
-  }, [maps, books, gpsPlaces, filenames]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maps, books, gpsPlaces, filenames, tick]);
+}
+
+/** KAKAO DIAG — 카카오 지도·장소 검색이 실제로 되는지 한눈에 (지금 주소, 키, 스크립트, 시험 검색) */
+function KakaoDiag({ mode, hasKey, keyHead, lookups, onClose }: { mode: Mode; hasKey: boolean; keyHead: string | null; lookups: Record<string, LookupOutcome>; onClose: () => void }) {
+  const [test, setTest] = useState<string | null>(null);
+  const origin = window.location.origin;
+  const counts = Object.values(lookups).reduce<Record<string, number>>((m, o) => ({ ...m, [o.status]: (m[o.status] ?? 0) + 1 }), {});
+  const runTest = async () => {
+    if (mode.kind !== 'kakao') return;
+    setTest('검색 중…');
+    const r = await searchPlacesDetailed(mode.maps, '경복궁');
+    const msg = r.status === 'OK' ? `OK — ${r.results.length}곳 (첫 결과: ${r.results[0]?.place_name ?? '-'})` : `${r.status} — ${placeStatusText(r.status, '경복궁')}`;
+    kakaoLog(r.status === 'OK' ? 'info' : 'warn', '시험 검색', msg);
+    setTest(msg);
+  };
+  const row = (k: string, ok: boolean | null, v: ReactNode) => (
+    <div className="diag-row">
+      <span className={`diag-dot${ok === null ? '' : ok ? ' ok' : ' bad'}`} />
+      <span className="diag-k">{k}</span>
+      <span className="diag-v">{v}</span>
+    </div>
+  );
+  return (
+    <div className="kakao-diag" role="dialog" aria-label="카카오 진단">
+      <div className="diag-head">
+        <span>KAKAO DIAG / 위치 진단</span>
+        <button type="button" onClick={onClose} aria-label="닫기">
+          ×
+        </button>
+      </div>
+      {row('지금 주소', null, <code>{origin}</code>)}
+      {row('JavaScript 키', hasKey, hasKey ? `있음 (${keyHead})` : LOAD_FAIL_TEXT.no_key)}
+      {row(
+        '지도 스크립트',
+        mode.kind === 'kakao' ? true : mode.kind === 'loading' ? null : false,
+        mode.kind === 'kakao' ? `불러옴${kakaoLoadState.ms !== null ? ` (${kakaoLoadState.ms}ms)` : ''}` : mode.kind === 'loading' ? '불러오는 중…' : LOAD_FAIL_TEXT[mode.code],
+      )}
+      {row('장소 검색 도구', mode.kind === 'kakao' ? !!mode.maps.services?.Places : null, mode.kind === 'kakao' ? (mode.maps.services?.Places ? 'services.Places 있음' : LOAD_FAIL_TEXT.no_services) : '—')}
+      {row(
+        '시험 검색 "경복궁"',
+        test === null || test === '검색 중…' ? null : test.startsWith('OK'),
+        mode.kind === 'kakao' ? (
+          <>
+            {test ?? '아직 안 함'}{' '}
+            <button type="button" className="diag-test" onClick={() => void runTest()}>
+              TEST ↵
+            </button>
+          </>
+        ) : (
+          '지도 스크립트가 있어야 시험할 수 있습니다'
+        ),
+      )}
+      {row('이름 검색 결과', null, Object.keys(counts).length ? Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(' · ') : '없음')}
+      <p className="diag-note">
+        안 되면 카카오 개발자 콘솔에서 확인: ① 앱 키 중 <b>JavaScript 키</b> ② 플랫폼 → Web → 사이트 도메인에 <code>{origin}</code> 등록 ③ <b>제품 설정 → 카카오맵 → 사용 설정 ON</b> (2024년 12월 이후 만든 앱은
+        필수). 자세한 기록은 브라우저 개발자 도구 → Console 에서 <code>[field-archive/kakao]</code>.
+      </p>
+    </div>
+  );
 }

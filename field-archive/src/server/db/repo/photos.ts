@@ -222,9 +222,19 @@ export function insertPhoto(
 export function fillMissingGps(db: Db, id: string, gps: { lat: number; lng: number; alt: number | null }): Photo | null {
   const p = getPhoto(db, id);
   if (!p || (p.metadata as { gps?: unknown }).gps) return null;
-  const metadata = { ...p.metadata, gps };
+  const metadata = { ...p.metadata, gps, gpsNote: 'ok' };
   const warnings = (p.warnings as Array<{ code?: string }>).filter((w) => w?.code !== 'no_gps');
   db.prepare('UPDATE archive_photos SET metadata_json = ?, warnings_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(metadata), JSON.stringify(warnings), nowIso(), id);
+  return getPhoto(db, id);
+}
+
+/** 예전에 올린 사진(위치 없는 이유를 몰랐던 사진)에 이유만 적어 둔다. 바뀐 게 있으면 사진, 없으면 null */
+export function noteMissingGps(db: Db, id: string, note: { gpsNote: string; gpsRaw: string | null }): Photo | null {
+  const p = getPhoto(db, id);
+  const m = p?.metadata as { gps?: unknown; gpsNote?: unknown } | undefined;
+  if (!p || m?.gps || m?.gpsNote === note.gpsNote) return null;
+  const metadata = { ...p.metadata, gpsNote: note.gpsNote, gpsRaw: note.gpsRaw };
+  db.prepare('UPDATE archive_photos SET metadata_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(metadata), nowIso(), id);
   return getPhoto(db, id);
 }
 
