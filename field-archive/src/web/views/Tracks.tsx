@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dossier } from '../components/Dossier';
 import { TrackCard, UploadCard } from '../components/PhotoCard';
 import { PhotoPile } from '../components/PhotoPile';
-import { PageHeading } from '../components/Shell';
 import { api, type Book, type BookDetail, type Domain, type Photo } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
 import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
 import { filterTracks, groupTracksByRecord, kindLabel, pad, type TrackFilter, type TrackView } from '../lib/records';
-import { readPref, safeStorage } from '../lib/crate';
+import { useLayoutMode } from '../lib/layout-mode';
+import { readPref, safeStorage } from '../lib/prefs';
 import { go } from '../lib/router';
 import { searchActive, showError, useUi } from '../lib/store';
 import { useTray } from '../lib/tray-store';
@@ -23,7 +23,7 @@ const FILTERS: Array<[TrackFilter, string]> = [
   ['analysis', 'ANALYZING'],
 ];
 
-/** 02 TRACKS — 레코드 하나(#/books/id)의 사진, 또는 모든 사진·검색 결과(#/tracks) */
+/** 02 SCANS — 프로젝트 하나(#/books/id)의 사진, 또는 모든 사진·검색 결과(#/tracks) */
 export function Tracks({ recordId }: { recordId: string | null }) {
   const q = useUi((s) => s.q);
   const tags = useUi((s) => s.tags);
@@ -33,13 +33,8 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const searching = searchActive({ q, tags, domain });
   const [filter, setFilter] = useState<TrackFilter>('all');
   useEffect(() => setFilter('all'), [recordId]);
-  // 레코드 화면: 사진 더미(PILE) / 격자(GRID). 방금 폴더를 놓은 레코드는 더미로 먼저 보여 준다
-  const pileFor = useUi((s) => s.pileFor);
-  const [layout, setLayout] = useState<'pile' | 'grid'>(() => (recordId && pileFor === recordId ? 'pile' : 'grid'));
-  useEffect(() => setLayout(recordId && useUi.getState().pileFor === recordId ? 'pile' : 'grid'), [recordId]);
-  useEffect(() => {
-    if (recordId && pileFor === recordId) setLayout('pile');
-  }, [pileFor, recordId]);
+  // 더미(PILE) / 격자(GRID) — 위쪽 바의 전역 스위치를 따른다
+  const layout = useLayoutMode((s) => s.mode);
   // 전체 보기 / 폴더(레코드)별 보기 — 여러 레코드가 섞인 목록에서만
   const [view, setViewState] = useState<TrackView>(() => readPref(VIEW_KEY, ['all', 'folder'], 'all'));
   const setView = (v: TrackView) => {
@@ -88,7 +83,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
     return (
       <section className="screen">
         <div className="track-empty">
-          RECORD NOT FOUND / <a href="#/">BACK TO CRATE ↗</a>
+          PROJECT NOT FOUND / <a href="#/">BACK TO TABLE ↗</a>
         </div>
       </section>
     );
@@ -102,30 +97,17 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const loading = searching ? searchQ.isLoading : recordId ? bookQ.isLoading : allQ.isLoading;
 
   return (
-    <section className="screen" aria-label="TRACKS">
-      <PageHeading
-        kicker="CONTACT SHEET / VISUAL INDEX"
-        title="IMAGE"
-        accent="TRACKS"
-        right={
-          <p className="heading-note">
-            건축과 전시의 현장 기록을 프레임 단위로 분류합니다.
-            <br />
-            OBJECT DETECTION / METADATA / TAGGING
-          </p>
-        }
-      />
-
+    <section className="screen screen-scans" aria-label="SCANS">
       {recordId && bookQ.data && <RecordStrip data={bookQ.data} no={recordNo} />}
-      {searching && <SearchStrip items={searchQ.data?.items ?? []} books={books} total={searchQ.data?.total ?? null} termTags={searchQ.data?.termTags ?? []} fetching={searchQ.isFetching} recordTitle={scope ? (books.get(scope)?.title ?? 'THIS RECORD') : null} />}
+      {searching && <SearchStrip items={searchQ.data?.items ?? []} books={books} total={searchQ.data?.total ?? null} termTags={searchQ.data?.termTags ?? []} fetching={searchQ.isFetching} recordTitle={scope ? (books.get(scope)?.title ?? 'THIS PROJECT') : null} />}
 
-      <div className="tracks-layout">
-        <div className="tracks-main">
+      <div className="screen-body tracks-layout">
+        <div className="pane tracks-main">
           <div className="tracks-bar">
             <div className="bar-title">
               <strong>{searching ? 'SRCH' : (recordNo ?? 'ALL')}</strong>
-              <span>{searching ? `“${q.trim() || tags.join(' + ') || 'FILTER'}”` : record ? (record.visitYm ? `${record.visitYm}_${record.title}` : record.title) : 'ALL FIELD RECORDS'}</span>
-              <span className="muted">{pad(list.length, 2)} TRACKS</span>
+              <span>{searching ? `“${q.trim() || tags.join(' + ') || 'FILTER'}”` : record ? (record.visitYm ? `${record.visitYm}_${record.title}` : record.title) : 'ALL PROJECTS'}</span>
+              <span className="muted">{pad(list.length, 2)} PHOTOS</span>
             </div>
             <div className="filter-tabs" role="group" aria-label="Filter tracks">
               {FILTERS.map(([f, label]) => (
@@ -135,21 +117,6 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               ))}
             </div>
           </div>
-          {recordId && (
-            <div className="view-toggle" role="radiogroup" aria-label="Layout">
-              <span className="view-toggle-label">LAYOUT</span>
-              {(
-                [
-                  ['pile', 'PILE'],
-                  ['grid', 'GRID'],
-                ] as const
-              ).map(([v, label]) => (
-                <button key={v} type="button" role="radio" aria-checked={layout === v} className={`filter-tab${layout === v ? ' active' : ''}`} onClick={() => setLayout(v)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
           {!recordId && (
             <div className="view-toggle" role="radiogroup" aria-label="View">
               <span className="view-toggle-label">VIEW</span>
@@ -165,29 +132,33 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               ))}
             </div>
           )}
-          {recordId && layout === 'pile' && (list.length > 0 || activeUploads.length > 0) ? (
-            <PhotoPile photos={list} uploads={filter === 'all' ? activeUploads : []} recordDomain={record?.category ?? null} paired={paired} onSelect={select} />
+          {layout === 'pile' && !byFolder && (list.length > 0 || activeUploads.length > 0) ? (
+            <PhotoPile photos={list} uploads={filter === 'all' ? activeUploads : []} recordDomain={recordDomainOf} paired={paired} onSelect={select} />
           ) : byFolder && list.length > 0 ? (
             <div className="photo-folders" aria-label="Tracks by folder">
               {groupTracksByRecord(list, (id) => numbers.get(id) ?? '~').map((g) => {
                 const b = books.get(g.bookId);
                 return (
-                  <section key={g.bookId} className="folder-group" aria-label={b?.title ?? 'RECORD'}>
+                  <section key={g.bookId} className="folder-group" aria-label={b?.title ?? 'PROJECT'}>
                     <header className="folder-head">
                       <span className="folder-no">{numbers.get(g.bookId) ?? '···'}</span>
                       <a className="folder-title" href={`#/books/${g.bookId}`}>
-                        {b ? (b.visitYm ? `${b.visitYm}_${b.title}` : b.title) : 'RECORD'}
+                        {b ? (b.visitYm ? `${b.visitYm}_${b.title}` : b.title) : 'PROJECT'}
                       </a>
                       <span className="folder-meta">
-                        {kindLabel(b?.category)} · {pad(g.items.length, 2)} TRACKS
+                        {kindLabel(b?.category)} · {pad(g.items.length, 2)} PHOTOS
                       </span>
                       <i className="folder-rule" />
                     </header>
-                    <div className="photo-grid">
-                      {g.items.map(({ track: p, index }) => (
-                        <TrackCard key={p.id} photo={p} index={index} recordDomain={recordDomainOf(p)} paired={paired.has(p.id)} onSelect={select} />
-                      ))}
-                    </div>
+                    {layout === 'pile' ? (
+                      <PhotoPile photos={g.items.map((x) => x.track)} uploads={[]} recordDomain={recordDomainOf} paired={paired} onSelect={select} quiet />
+                    ) : (
+                      <div className="photo-grid">
+                        {g.items.map(({ track: p, index }) => (
+                          <TrackCard key={p.id} photo={p} index={index} recordDomain={recordDomainOf(p)} paired={paired.has(p.id)} onSelect={select} />
+                        ))}
+                      </div>
+                    )}
                   </section>
                 );
               })}
@@ -209,18 +180,18 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               {!loading && list.length === 0 && activeUploads.length === 0 && (
                 <div className="track-empty">
                   {source.length > 0
-                    ? 'NO TRACKS MATCH THIS FILTER / RESET FILTER TO CONTINUE'
+                    ? 'NO PHOTOS MATCH THIS FILTER / RESET FILTER TO CONTINUE'
                     : searching
                       ? 'NO MATCH / 다른 말로 찾거나 태그 조건을 빼 보세요'
                       : recordId
-                        ? 'EMPTY RECORD / 사진이나 폴더를 끌어다 놓으면 이 레코드에 바로 들어갑니다'
-                        : 'NO TRACKS YET / CRATE 에 답사 폴더를 끌어다 놓으세요'}
+                        ? 'EMPTY PROJECT / 사진이나 폴더를 끌어다 놓으면 이 프로젝트에 바로 들어갑니다'
+                        : 'NO PHOTOS YET / TABLE 에 답사 폴더를 끌어다 놓으세요'}
                 </div>
               )}
             </div>
           )}
         </div>
-        <div ref={dossierRef} className="dossier-slot">
+        <div ref={dossierRef} className="pane dossier-slot">
           <Dossier photoId={openPhotoId} index={selectedIndex >= 0 ? selectedIndex + 1 : 0} recordNo={selectedRecordNo} />
         </div>
       </div>
@@ -256,7 +227,7 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
   const reanalyzeAll = async (reason: 'category' | 'button') => {
     const ui = useUi.getState();
     const go1 = await ui.ask({
-      title: reason === 'category' ? '이 레코드 사진을 새 분야 기준으로 다시 분석할까요?' : '이 레코드 사진을 모두 다시 분석할까요?',
+      title: reason === 'category' ? '이 프로젝트 사진을 새 분야 기준으로 다시 분석할까요?' : '이 프로젝트 사진을 모두 다시 분석할까요?',
       body:
         reason === 'category'
           ? `분야를 '${book.category === '건축' ? '전시' : '건축'}'(으)로 바꿨습니다. 다시 분석하면 그 분야에 맞는 방식으로 제목과 태그를 새로 붙입니다.`
@@ -302,17 +273,17 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
 
   const removeBook = async () => {
     const ans = await useUi.getState().ask({
-      title: `'${book.title}' 레코드를 지울까요?`,
-      body: `레코드 안의 사진 ${total}장도 함께 지워집니다. 원래 사진 파일(맥의 폴더)은 그대로 남습니다.`,
+      title: `'${book.title}' 프로젝트를 지울까요?`,
+      body: `프로젝트 안의 사진 ${total}장도 함께 지워집니다. 원래 사진 파일(맥의 폴더)은 그대로 남습니다.`,
       actions: [
         { label: '취소', value: 'no', kind: 'ghost' },
-        { label: '레코드 지우기', value: 'yes', kind: 'danger' },
+        { label: '프로젝트 지우기', value: 'yes', kind: 'danger' },
       ],
     });
     if (ans !== 'yes') return;
     try {
       await api.deleteBook(id);
-      useUi.getState().toast(`'${book.title}' 레코드를 지웠습니다`);
+      useUi.getState().toast(`'${book.title}' 프로젝트를 지웠습니다`);
       void qc.invalidateQueries({ queryKey: ['books'] });
       void qc.invalidateQueries({ queryKey: ['search', ALL_TRACKS] });
       go({ name: 'library' });
@@ -325,8 +296,8 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
     <div className="record-strip">
       <div className="record-row">
         <div className="record-id">
-          <a className="record-back" href="#/" title="CRATE 로">
-            ← CRATE
+          <a className="record-back" href="#/" title="TABLE 로">
+            ← TABLE
           </a>
           <span className="ledger-no">{no ?? '···'}</span>
           <EditableTitle book={book} onSaved={refresh} />
@@ -357,11 +328,11 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
             </button>
           )}
           <button type="button" className="action-btn tray-btn" onClick={() => void useTray.getState().addRecords([id])} disabled={total === 0}>
-            + 레코드 전체 담기
+            + 프로젝트 전체 담기
           </button>
           <button type="button" className="action-btn primary" onClick={() => fileInput.current?.click()}>
             <span className="mini-cross" />
-            ADD TRACKS
+            ADD PHOTOS
           </button>
           <button type="button" className="action-btn" onClick={() => void reanalyzeAll('button')} disabled={total === 0}>
             ↻ RE-ANALYZE ALL
@@ -384,7 +355,7 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
       </div>
       <div className="record-readout">
         <span>
-          <b>{pad(total, 2)}</b> TRACKS
+          <b>{pad(total, 2)}</b> PHOTOS
         </span>
         <span>
           <b className="signal">{pad(counts.pending + counts.processing, 2)}</b> LEFT
@@ -469,7 +440,7 @@ function EditableTitle({ book, onSaved }: { book: Book; onSaved: () => void }) {
       }}
       onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
     >
-      <input className="add-tag-input title" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="레코드 이름" />
+      <input className="add-tag-input title" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="프로젝트 이름" />
       <input className="add-tag-input ym" value={ym} placeholder="2026.03" onChange={(e) => setYm(e.target.value)} aria-label="방문 연월" />
       <button type="submit" className="action-btn signal-btn">
         SAVE
@@ -500,7 +471,7 @@ function SearchStrip({ items, books, total, termTags, fetching, recordTitle }: {
       <div className="search-line">
         <span className="eyebrow section-kicker">SEARCH RESULTS</span>
         {q.trim() && <strong>‘{q.trim()}’</strong>}
-        <span className="muted">{total === null ? '···' : `${pad(total, 2)} TRACKS`}</span>
+        <span className="muted">{total === null ? '···' : `${pad(total, 2)} PHOTOS`}</span>
         {fetching && <span className="spinner" />}
         {understood.map((t) => (
           <span key={t.term} className="muted">
@@ -508,7 +479,7 @@ function SearchStrip({ items, books, total, termTags, fetching, recordTitle }: {
           </span>
         ))}
         {scope && (
-          <button type="button" className="filter-tab active" onClick={() => setScope(null)} title="모든 레코드에서 찾기">
+          <button type="button" className="filter-tab active" onClick={() => setScope(null)} title="모든 프로젝트에서 찾기">
             IN: {recordTitle} ×
           </button>
         )}
@@ -551,7 +522,7 @@ function SearchTrayActions({ items, books, words }: { items: Photo[]; books: Map
         + 결과 {items.length}장 담기
       </button>
       <button type="button" className="action-btn tray-btn" onClick={() => void tray.addRecords(recordIds, words)}>
-        + 해당 레코드 전체 담기 ({recordIds.length}개 프로젝트 · {recordPhotos}장)
+        + 해당 프로젝트 전체 담기 ({recordIds.length}개 프로젝트 · {recordPhotos}장)
       </button>
     </div>
   );

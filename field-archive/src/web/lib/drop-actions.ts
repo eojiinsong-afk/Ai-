@@ -6,6 +6,7 @@ import { isUploadCandidate } from './folder-drop';
 import { ymOf } from './format';
 import { go } from './router';
 import { showError, useUi } from './store';
+import { useTableSelection } from './table-store';
 import { earliestCapture, enqueueUploads } from './uploads';
 
 const skippedNote = (n: number) => (n ? ` (사진이 아닌 파일 ${n}개는 건너뜀)` : '');
@@ -25,7 +26,7 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
       const { book, created } = await api.createBook({ folderName: g.folderName! });
       enqueueUploads(book.id, g.files);
       lastBookId = book.id;
-      ui.toast(`${created ? '새 책' : '이미 있는 책'} '${book.title}'에 사진 ${g.files.length}장을 올립니다${skippedNote(g.skipped)}`);
+      ui.toast(`${created ? '새 프로젝트' : '이미 있는 프로젝트'} '${book.title}'에 사진 ${g.files.length}장을 올립니다${skippedNote(g.skipped)}`);
     } catch (err) {
       showError(err);
     }
@@ -37,9 +38,10 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
   } else if (loose?.skipped) {
     ui.toast(`올릴 사진이 없습니다${skippedNote(loose.skipped)}`, 'error');
   }
-  if (folders.length === 1 && !loose && lastBookId) {
-    ui.setPileFor(lastBookId);
-    go({ name: 'book', id: lastBookId });
+  // 테이블로 돌아가 방금 놓은 프로젝트를 옆 패널에 띄운다 (사진 더미가 쏟아지고 스캔이 시작되는 모습)
+  if (lastBookId) {
+    useTableSelection.getState().select(lastBookId);
+    go({ name: 'library' });
   }
 }
 
@@ -51,10 +53,10 @@ export async function createBookForLoose(qc: QueryClient, name: string) {
   const { book, created } = await api.createBook({ folderName: name });
   enqueueUploads(book.id, loose.files);
   ui.setLoose(null);
-  ui.toast(`${created ? '새 책' : '이미 있는 책'} '${book.title}'에 사진 ${loose.files.length}장을 올립니다${skippedNote(loose.skipped)}`);
+  ui.toast(`${created ? '새 프로젝트' : '이미 있는 프로젝트'} '${book.title}'에 사진 ${loose.files.length}장을 올립니다${skippedNote(loose.skipped)}`);
   void qc.invalidateQueries({ queryKey: ['books'] });
-  ui.setPileFor(book.id);
-  go({ name: 'book', id: book.id });
+  useTableSelection.getState().select(book.id);
+  go({ name: 'library' });
 }
 
 /** 책 안에 놓았을 때: 폴더 구분 없이 모두 이 책에 (묻지 않음) */
@@ -66,7 +68,6 @@ export function dropOnBook(bookId: string, groups: DropGroup<File>[]) {
     return;
   }
   enqueueUploads(bookId, files);
-  useUi.getState().setPileFor(bookId);
   useUi.getState().toast(`사진 ${files.length}장을 올립니다${skippedNote(skipped)}`);
 }
 

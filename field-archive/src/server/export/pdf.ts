@@ -1,10 +1,10 @@
 /**
- * 공유 PDF 만들기 — 표지(LP 재킷) → (2곳 이상이면) 차례 → [칸막이 → 사진 페이지] × 레코드.
+ * 공유 PDF 만들기 — 표지(사진 더미) → (2곳 이상이면) 차례 → [칸막이 → 사진 페이지] × 프로젝트.
  * A4 세로, 밝은 종이(기본) 또는 어두운 판. 사진은 저장본(WebP)을 JPEG 로 줄여 넣는다.
  */
 import path from 'node:path';
 import fontkit from '@pdf-lib/fontkit';
-import { type Color, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from 'pdf-lib';
+import { type Color, degrees, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from 'pdf-lib';
 import sharp from 'sharp';
 import type { Book } from '../db/repo/books';
 import type { Photo } from '../db/repo/photos';
@@ -59,8 +59,6 @@ const PALETTES: Record<PdfTheme, Palette> = {
   dark: { bg: hex('#07142B'), ink: hex('#FFFFFF'), sub: hex('#A9B3C8'), faint: hex('#5E6B86'), line: hex('#22355A'), panel: hex('#0A1D3C'), signal: hex('#F23920'), cobalt: hex('#367BFF') },
 };
 const WHITE = rgb(1, 1, 1);
-const VINYL = hex('#0A0B0E');
-const GROOVE = hex('#24272D');
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const stamp = (at: string | null) => {
@@ -121,7 +119,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const starts = groupStartPages(plan);
   const total = plan.length;
   const bookOf = (id: string) => input.books.get(id);
-  const groupTitle = (gi: number) => bookOf(groups[gi]!.bookId)?.title ?? 'RECORD';
+  const groupTitle = (gi: number) => bookOf(groups[gi]!.bookId)?.title ?? 'PROJECT';
 
   // ── 글꼴: 이 PDF 에 들어갈 글자만 ──
   const allText = [
@@ -278,7 +276,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const records = groups.length;
   const tracks = input.photos.length;
   const recordBooks = groups.map((g) => bookOf(g.bookId));
-  const pageRight = (gi: number) => (records > 1 ? `REC ${pad(gi + 1)} / ${pad(records)} · ${groupTitle(gi)}` : groupTitle(gi));
+  const pageRight = (gi: number) => (records > 1 ? `PRJ ${pad(gi + 1)} / ${pad(records)} · ${groupTitle(gi)}` : groupTitle(gi));
 
   for (let i = 0; i < plan.length; i++) {
     const item = plan[i]!;
@@ -287,19 +285,24 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
 
     if (item.kind === 'cover') {
       chrome(pg, n, `SHARED REFERENCE / ${dateLabel(now)}`);
-      // LP 재킷: 뒤에 검은 판(다홍 라벨)이 오른쪽으로 빠져나온 모양
+      // 사진 더미: 표지 사진 뒤로 인화지 두 장이 비뚤게 겹쳐 있고, 스캔 조준선이 표지를 겨눈다
       const J = 300;
       const jx = M;
       const jy = 70;
-      const cx = jx + J * 1.1; // 다홍 라벨이 재킷 밖으로 보이도록
-      const cy = jy + J / 2;
-      const R = J * 0.46;
-      pg.drawCircle({ x: cx, y: H - cy, size: R, color: VINYL, borderColor: input.theme === 'dark' ? C.faint : VINYL, borderWidth: 0.6 });
-      for (let r = R - 6; r > R * 0.34; r -= 4.2) pg.drawCircle({ x: cx, y: H - cy, size: r, borderColor: GROOVE, borderWidth: 0.35 });
-      pg.drawCircle({ x: cx, y: H - cy, size: R * 0.3, color: C.signal });
-      pg.drawCircle({ x: cx, y: H - cy, size: 2.2, color: VINYL });
-      text(pg, 'FAR', cx + R * 0.08, cy - 9, 7, fonts.display, WHITE);
-      text(pg, `${pad(tracks)} TRK`, cx + R * 0.08, cy + 3, 5.5, fonts.mono, WHITE);
+      const paper = input.theme === 'dark' ? hex('#1A2C4C') : hex('#E9E4D8');
+      const edge = input.theme === 'dark' ? C.faint : hex('#B9B2A2');
+      for (const [dx, dy, deg] of [
+        [34, 14, -7],
+        [18, 6, 4],
+      ] as const) {
+        pg.drawRectangle({ x: jx + dx, y: H - jy - J + dy, width: J, height: J, color: paper, borderColor: edge, borderWidth: 0.6, rotate: degrees(deg) });
+      }
+      // 오른쪽 스캔 표: 다홍 태그 + 장 수
+      const tx = jx + J + 46;
+      rect(pg, tx, jy + 18, 76, 22, { fill: C.signal });
+      text(pg, 'SCAN', tx + 8, jy + 33, 8, fonts.display, WHITE, { spacing: 0.6 });
+      text(pg, `${pad(tracks)} PHOTOS`, tx, jy + 58, 7, fonts.mono, C.sub, { spacing: 0.5 });
+      text(pg, `${pad(records)} PROJECTS`, tx, jy + 72, 7, fonts.mono, C.sub, { spacing: 0.5 });
       const first = input.photos[0]?.photo;
       rect(pg, jx, jy, J, J, { fill: hex('#10264A') });
       const cover = first ? await image(first, 1400, { w: 1, h: 1 }) : null;
@@ -308,7 +311,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       brackets(pg, jx + 8, jy + 8, J - 16, J - 16, WHITE, 12, 0.9);
       rect(pg, jx + 8, jy + J - 40, J - 16, 32, { fill: rgb(0.02, 0.05, 0.1) });
       text(pg, 'FIELD ARCHIVE / SHARE', jx + 16, jy + J - 33, 6, fonts.mono, hex('#C8D2E6'), { spacing: 0.5 });
-      text(pg, `TRACKS ${pad(tracks)} · RECORDS ${pad(records)}`, jx + 16, jy + J - 22, 7.5, fonts.display, WHITE, { spacing: 0.4 });
+      text(pg, `PHOTOS ${pad(tracks)} · PROJECTS ${pad(records)}`, jx + 16, jy + J - 22, 7.5, fonts.display, WHITE, { spacing: 0.4 });
       text(pg, dateLabel(now), jx + J - 16, jy + J - 22, 7.5, fonts.display, WHITE, { align: 'right' });
       // 아래: 제목 · 표
       let y = jy + J + 46;
@@ -327,7 +330,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
           ['KEYWORDS', input.keywords.join(' · ')],
           ['PLACES', places.join(' · ')],
           ['PERIOD', periodOf(recordBooks.map((b) => b?.visitYm ?? null))],
-          ['TRACKS', `${pad(tracks)} TRACKS / ${pad(records)} RECORDS / ${pad(total)} PAGES`],
+          ['PHOTOS', `${pad(tracks)} PHOTOS / ${pad(records)} PROJECTS / ${pad(total)} PAGES`],
           ['LAYOUT', `${input.perPage} PER PAGE / A4`],
           ['GENERATED', `${dateLabel(now)} ${pad(now.getHours())}:${pad(now.getMinutes())} / LOCAL ARCHIVE`],
         ].filter(([, v]) => v) as Array<[string, string]>,
@@ -341,9 +344,9 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
 
     if (item.kind === 'contents') {
       chrome(pg, n, 'CONTENTS');
-      text(pg, 'INDEX / RECORDS', M, 62, 7, fonts.mono, C.signal, { spacing: 0.8 });
+      text(pg, 'INDEX / PROJECTS', M, 62, 7, fonts.mono, C.signal, { spacing: 0.8 });
       text(pg, 'CONTENTS', M, 76, 26, fonts.display, C.ink, { spacing: 1 });
-      text(pg, `${pad(records)} RECORDS · ${pad(tracks)} TRACKS`, W - M, 90, 7, fonts.mono, C.sub, { align: 'right', spacing: 0.5 });
+      text(pg, `${pad(records)} PROJECTS · ${pad(tracks)} PHOTOS`, W - M, 90, 7, fonts.mono, C.sub, { align: 'right', spacing: 0.5 });
       let y = 128;
       hline(pg, M, W - M, y, C.ink, 0.8);
       for (let gi = 0; gi < groups.length; gi++) {
@@ -355,7 +358,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
         const thumb = await image(g.photos[0]!.photo, 300, { w: 1, h: 1 });
         if (thumb) pg.drawImage(thumb, { x: M + 46, y: H - y - 8 - 42, width: 42, height: 42 });
         text(pg, wrap(b?.title ?? '', 13, fonts.krBold, CW - 200, 1)[0] ?? '', M + 100, y + 13, 13, fonts.krBold, C.ink);
-        text(pg, `${b?.visitYm ?? 'UNDATED'} / ${domainWord(b?.category)} / ${pad(g.photos.length)} TRACKS`, M + 100, y + 34, 7, fonts.mono, C.sub, { spacing: 0.4 });
+        text(pg, `${b?.visitYm ?? 'UNDATED'} / ${domainWord(b?.category)} / ${pad(g.photos.length)} PHOTOS`, M + 100, y + 34, 7, fonts.mono, C.sub, { spacing: 0.4 });
         text(pg, `P. ${pad(starts[gi] ?? 0)}`, W - M, y + 18, 11, fonts.display, C.ink, { align: 'right' });
         y += rowH;
         hline(pg, M, W - M, y, C.line);
@@ -368,8 +371,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const book = recordBooks[gi];
 
     if (item.kind === 'divider') {
-      chrome(pg, n, `RECORD ${pad(gi + 1)} / ${pad(records)}`);
-      text(pg, `RECORD / ${pad(gi + 1)} OF ${pad(records)}`, M, 64, 7, fonts.mono, C.signal, { spacing: 0.8 });
+      chrome(pg, n, `PROJECT ${pad(gi + 1)} / ${pad(records)}`);
+      text(pg, `PROJECT / ${pad(gi + 1)} OF ${pad(records)}`, M, 64, 7, fonts.mono, C.signal, { spacing: 0.8 });
       text(pg, pad(gi + 1), M - 4, 80, 120, fonts.display, C.ink);
       let y = 226;
       for (const line of wrap(book?.title ?? '', 28, fonts.krBold, CW, 2)) {
@@ -384,7 +387,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
         [
           ['DATE', book?.visitYm ?? 'UNDATED'],
           ['DOMAIN', domainWord(book?.category)],
-          ['TRACKS', `${pad(g.photos.length)} IN THIS SHARE`],
+          ['PHOTOS', `${pad(g.photos.length)} IN THIS SHARE`],
           ['ADDRESS', regionOf(book) ?? '—'],
           ['COORD', c ? coordOf(c.lat, c.lng) : 'NOT SET'],
         ],
@@ -406,7 +409,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     chrome(pg, n, pageRight(gi));
     const per = input.perPage;
     const heading = (e: ExportPhoto, idx: number, x: number, y: number, w: number, size: number) => {
-      text(pg, `TRK-${pad(idx + 1, 3)}`, x, y, size * 0.62, fonts.display, C.signal, { spacing: 0.4 });
+      text(pg, `SCN-${pad(idx + 1, 3)}`, x, y, size * 0.62, fonts.display, C.signal, { spacing: 0.4 });
       const title = e.photo.title || e.photo.filename;
       const lines = wrap(title, size, fonts.krBold, w, 2);
       lines.forEach((l, li) => text(pg, l, x, y + size * 0.95 + li * size * 1.3, size, fonts.krBold, C.ink));

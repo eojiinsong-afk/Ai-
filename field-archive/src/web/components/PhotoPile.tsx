@@ -17,12 +17,16 @@ export function PhotoPile({
   recordDomain,
   paired,
   onSelect,
+  quiet = false,
 }: {
   photos: Photo[];
   uploads: UploadItem[];
-  recordDomain: string | null;
+  /** 프로젝트 분야 (여러 프로젝트가 섞이면 사진마다 묻는 함수) */
+  recordDomain: string | null | ((p: Photo) => string | null);
   paired: Set<string>;
   onSelect: (id: string) => void;
+  /** 폴더별로 여러 더미를 펼칠 때는 소리를 한 번만 */
+  quiet?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -37,6 +41,7 @@ export function PhotoPile({
   }, []);
   // 더미를 펼칠 때 레이저가 한 번 훑는 소리
   useEffect(() => {
+    if (quiet) return;
     const t = window.setTimeout(() => play('sweep'), 250);
     return () => window.clearTimeout(t);
   }, []);
@@ -59,7 +64,7 @@ export function PhotoPile({
               style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.z, ['--rot' as string]: `${it.rot}deg`, ['--delay' as string]: `${Math.min(i, 30) * 28}ms` }}
               data-key={key}
             >
-              {photo ? <TrackCard photo={photo} index={i + 1} recordDomain={recordDomain} paired={paired.has(photo.id)} onSelect={onSelect} /> : <UploadCard item={upload!} />}
+              {photo ? <TrackCard photo={photo} index={i + 1} recordDomain={typeof recordDomain === 'function' ? recordDomain(photo) : recordDomain} paired={paired.has(photo.id)} onSelect={onSelect} /> : <UploadCard item={upload!} />}
               <i className="pile-scan" aria-hidden="true" />
             </div>
           );

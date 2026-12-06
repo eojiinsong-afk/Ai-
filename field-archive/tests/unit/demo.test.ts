@@ -231,6 +231,6 @@ describe('서버 없이 (명령줄)', () => {
 
 describe('화면 설정 지우기', () => {
   it("이 앱이 기억한 'far.' 열쇠만 지운다", () => {
-    expect(screenPrefKeys(['far.tray', 'far.map.domain', 'far.crate.view', 'other', 'far.demo.notice'])).toEqual(['far.tray', 'far.map.domain', 'far.crate.view']);
+    expect(screenPrefKeys(['far.tray', 'far.map.domain', 'far.crate.view', 'other', 'far.demo.notice', 'far.layout', 'far.sound', 'far.bgm'])).toEqual(['far.tray', 'far.map.domain', 'far.crate.view']);
   });
 });

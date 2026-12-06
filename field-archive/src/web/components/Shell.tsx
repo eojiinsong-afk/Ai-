@@ -7,14 +7,15 @@ import { go, hrefOf, type Route, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useLaser } from './Laser';
 import { useSound } from '../lib/sound';
+import { useLayoutMode } from '../lib/layout-mode';
 
 const TABS = [
-  { no: '01', label: 'CRATE', route: { name: 'library' } },
-  { no: '02', label: 'TRACKS', route: { name: 'tracks' } },
+  { no: '01', label: 'TABLE', route: { name: 'library' } },
+  { no: '02', label: 'SCANS', route: { name: 'tracks' } },
   { no: '03', label: 'MAP', route: { name: 'map' } },
 ] as const satisfies ReadonlyArray<{ no: string; label: string; route: Route }>;
 
-/** 위쪽 고정 바 (시안 그대로): 브랜드 / 01 CRATE · 02 TRACKS · 03 MAP / 검색 · AI 상태 · 진행 막대 · LASER */
+/** 위쪽 고정 바: 브랜드 / 01 TABLE · 02 SCANS · 03 MAP / 검색 · AI 상태 · 진행 막대 · PILE|GRID · LASER · 소리 */
 export function TopBar() {
   const route = useRoute();
   const current = route.name === 'book' ? 'tracks' : route.name;
@@ -55,7 +56,7 @@ export function TopBar() {
             aria-selected={current === t.route.name}
             tabIndex={current === t.route.name ? 0 : -1}
             onClick={() => {
-              // 02 TRACKS 를 누르면: 지금 보던 레코드가 있으면 그대로, 없으면 모든 트랙
+              // 02 SCANS 를 누르면: 지금 보던 프로젝트가 있으면 그대로, 없으면 모든 사진
               if (t.route.name === 'tracks' && route.name === 'book') return;
               if (t.route.name === 'library') useUi.getState().clearSearch();
               go(t.route);
@@ -78,6 +79,7 @@ export function TopBar() {
           <AiStatus />
           <AnalysisStatus />
         </div>
+        <LayoutSwitch />
         <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle}>
           <span className="switch-dot" />
           <span>{laser.on ? 'LASER ON' : 'LASER OFF'}</span>
@@ -95,6 +97,26 @@ export function TopBar() {
   );
 }
 
+/** 전역 PILE | GRID 스위치 — 테이블·스캔 화면 모두 이것 하나로. 이 기기에 기억 */
+function LayoutSwitch() {
+  const mode = useLayoutMode((s) => s.mode);
+  const setMode = useLayoutMode((s) => s.setMode);
+  return (
+    <div className="layout-switch" role="radiogroup" aria-label="사진 배치 (PILE 더미 / GRID 격자)">
+      {(
+        [
+          ['pile', 'PILE'],
+          ['grid', 'GRID'],
+        ] as const
+      ).map(([m, label]) => (
+        <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)} title={m === 'pile' ? '사진 더미로 보기' : '격자로 보기'}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** 통합 검색: 제목·태그·설명·사진 속 글자. ⌘K 로 바로 이동. 레코드 안에서는 그 레코드만 */
 function SearchBox({ route }: { route: Route }) {
   const q = useUi((s) => s.q);
@@ -109,7 +131,7 @@ function SearchBox({ route }: { route: Route }) {
   useEffect(() => {
     const t = setTimeout(() => {
       setQ(text);
-      // CRATE·MAP 에서 찾기 시작하면 결과는 TRACKS 화면에
+      // TABLE·MAP 에서 찾기 시작하면 결과는 SCANS 화면에
       const r = routeRef.current;
       if (text.trim() && (r.name === 'library' || r.name === 'map')) go({ name: 'tracks' });
     }, 180);
@@ -297,7 +319,7 @@ function DemoReset() {
     const answer = await useUi.getState().ask({
       title: '시연 시작 상태로 되돌릴까요?',
       body: [
-        `저장본: ${when(snap.savedAt)} / 레코드 ${snap.records}개 · 사진 ${snap.photos}장`,
+        `저장본: ${when(snap.savedAt)} / 프로젝트 ${snap.records}개 · 사진 ${snap.photos}장`,
         working > 0 ? `지금 분석 중이거나 기다리는 사진 ${working}장은 먼저 안전하게 멈춘 뒤 되돌립니다.` : null,
         '그 뒤에 올리거나 고친 내용, 공유 트레이와 화면 설정이 모두 저장본 상태로 돌아갑니다.',
         '되돌리기 직전 상태는 data/demo-snapshot/before-reset 에 남아 있어 npm run demo:undo 로 되살릴 수 있습니다.',

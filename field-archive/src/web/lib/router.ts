@@ -1,8 +1,8 @@
 /**
  * 아주 작은 주소 관리
- *  #/            01 CRATE  (레코드 = 책 목록)
- *  #/books/<id>  02 TRACKS (그 레코드의 사진)
- *  #/tracks      02 TRACKS (모든 사진 · 검색 결과)
+ *  #/            01 TABLE  (프로젝트 사진 더미 테이블)
+ *  #/books/<id>  02 SCANS  (그 프로젝트의 사진)
+ *  #/tracks      02 SCANS  (모든 사진 · 검색 결과)
  *  #/map         03 MAP
  */
 import { useSyncExternalStore } from 'react';

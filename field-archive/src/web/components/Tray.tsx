@@ -49,7 +49,7 @@ export function Tray() {
             <span className="eyebrow">SHARE TRAY</span>
             <strong>{pad(entries.length, 2)}</strong>
             <span className="tray-unit">
-              TRACKS · {pad(groups.length, 2)} RECORDS
+              PHOTOS · {pad(groups.length, 2)} PROJECTS
             </span>
           </button>
           <div className="tray-strip" aria-hidden="true">
@@ -134,21 +134,21 @@ function TrayPanel({ title, titles }: { title: string; titles: Map<string, { tit
         </div>
         <div className="tray-estimate">
           A4 / ≈ {pad(pages, 2)} PAGES
-          <small>{groups.length > 1 ? 'COVER · CONTENTS · DIVIDERS' : 'COVER → TRACKS'}</small>
+          <small>{groups.length > 1 ? 'COVER · CONTENTS · DIVIDERS' : 'COVER → PHOTOS'}</small>
         </div>
       </div>
 
       <div className="tray-groups">
-        {groups.length === 0 && <div className="track-empty">TRAY IS EMPTY / 사진 카드의 + 나 ‘레코드 전체 담기’ 로 담아 보세요</div>}
+        {groups.length === 0 && <div className="track-empty">TRAY IS EMPTY / 사진 카드의 + 나 ‘프로젝트 전체 담기’ 로 담아 보세요</div>}
         {groups.map((g, gi) => {
           const b = titles.get(g.bookId);
           return (
             <div key={g.bookId} className="tray-group">
               <div className="tray-group-head">
                 <span className="ledger-no">{pad(gi + 1, 2)}</span>
-                <strong>{b?.title ?? 'RECORD'}</strong>
+                <strong>{b?.title ?? 'PROJECT'}</strong>
                 <span className="muted">
-                  {b?.visitYm ?? 'UNDATED'} / {pad(g.entries.length, 2)} TRACKS
+                  {b?.visitYm ?? 'UNDATED'} / {pad(g.entries.length, 2)} PHOTOS
                 </span>
                 <span className="tray-group-tools">
                   <button type="button" onClick={() => t.moveGroup(g.bookId, -1)} disabled={gi === 0} aria-label="위로">
@@ -157,7 +157,7 @@ function TrayPanel({ title, titles }: { title: string; titles: Map<string, { tit
                   <button type="button" onClick={() => t.moveGroup(g.bookId, 1)} disabled={gi === groups.length - 1} aria-label="아래로">
                     ▼
                   </button>
-                  <button type="button" onClick={() => t.removeGroup(g.bookId)} aria-label="이 레코드 빼기">
+                  <button type="button" onClick={() => t.removeGroup(g.bookId)} aria-label="이 프로젝트 빼기">
                     ×
                   </button>
                 </span>
@@ -237,7 +237,7 @@ function PdfReady() {
         <div className="pdf-ready-head">
           <span className="eyebrow">PDF READY / DATA/EXPORTS</span>
           <span className="pdf-ready-stats">
-            {pad(done.tracks, 2)} TRACKS · {pad(done.pages, 2)} PAGES · {formatBytes(done.bytes)}
+            {pad(done.tracks, 2)} PHOTOS · {pad(done.pages, 2)} PAGES · {formatBytes(done.bytes)}
           </span>
         </div>
         <h4>{done.title}</h4>

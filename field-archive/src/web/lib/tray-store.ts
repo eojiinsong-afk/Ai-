@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { PdfTheme, PerPage } from '../../server/export/layout';
 import { api, type Photo } from './api';
-import { safeStorage } from './crate';
+import { safeStorage } from './prefs';
 import { showError, useUi } from './store';
 import { addEntries, addKeywords, moveEntry, moveGroup, removeIds, type TrayEntry } from './tray';
 
@@ -77,7 +77,7 @@ export const toEntry = (p: Photo): TrayEntry => ({ id: p.id, bookId: p.bookId, t
 const report = (added: number, skipped: number) => {
   const ui = useUi.getState();
   if (added === 0) ui.toast(skipped ? `이미 트레이에 있는 사진입니다 (${skipped}장)` : '담을 사진이 없습니다');
-  else ui.toast(`+${added} TRACKS → TRAY${skipped ? ` · 이미 있던 ${skipped}장은 건너뜀` : ''}`);
+  else ui.toast(`+${added} PHOTOS → TRAY${skipped ? ` · 이미 있던 ${skipped}장은 건너뜀` : ''}`);
 };
 
 /** 공유 트레이 — 화면을 옮기거나 다시 검색해도, 새로고침해도 남는다 */

@@ -42,9 +42,6 @@ interface UiState {
   // 서재에 폴더 없이 놓은 사진 (책 이름을 물어보는 중)
   loose: { files: File[]; skipped: number; suggestion: string } | null;
   setLoose: (l: UiState['loose']) => void;
-  /** 방금 폴더를 놓은 레코드 — 그 검토 화면은 '사진 더미'로 먼저 보여 준다 */
-  pileFor: string | null;
-  setPileFor: (id: string | null) => void;
 
   // 알림·확인
   toasts: Toast[];
@@ -86,8 +83,6 @@ export const useUi = create<UiState>((set, get) => ({
 
   loose: null,
   setLoose: (loose) => set({ loose }),
-  pileFor: null,
-  setPileFor: (pileFor) => set({ pileFor }),
 
   toasts: [],
   toast: (text, kind = 'info') => {

@@ -24,11 +24,11 @@ export function Dossier({ photoId, index, recordNo }: { photoId: string | null; 
         <div className="dossier-head">
           <div>
             <div className="title">
-              FIELD DOSSIER <span className="signal">/</span> <span className="id">TRK-···</span>
+              FIELD DOSSIER <span className="signal">/</span> <span className="id">SCN-···</span>
             </div>
-            <div className="dossier-state">○ {photoId ? 'LOADING' : 'NO TRACK SELECTED'}</div>
+            <div className="dossier-state">○ {photoId ? 'LOADING' : 'NO PHOTO SELECTED'}</div>
           </div>
-          <span className="eyebrow">RECORD / {recordNo ?? '···'}</span>
+          <span className="eyebrow">PROJECT / {recordNo ?? '···'}</span>
         </div>
         <div className="dossier-visual empty">
           <div className="viewfinder" aria-hidden="true">
@@ -43,7 +43,7 @@ export function Dossier({ photoId, index, recordNo }: { photoId: string | null; 
         </div>
         <div className="dossier-foot">
           <span>AI VISION / LOCAL</span>
-          <span>SELECT A TRACK</span>
+          <span>SELECT A PHOTO</span>
         </div>
       </aside>
     );
@@ -155,7 +155,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
   if (domain === '전시' && shot.length) rows.push(['SHOT TYPE', shot.join(' / ')]);
   if (domain === '전시' && medium.length) rows.push(['MEDIUM', medium.join(' / ')]);
   rows.push([
-    'RECORD',
+    'PROJECT',
     book ? (
       <a href={bookHref(book.id)}>
         {recordNo ? `${recordNo} / ` : ''}
@@ -174,7 +174,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
       <div className="dossier-head">
         <div>
           <div className="title">
-            FIELD DOSSIER <span className="signal">/</span> <span className="id">TRK-{pad(index)}</span>
+            FIELD DOSSIER <span className="signal">/</span> <span className="id">SCN-{pad(index)}</span>
           </div>
           <div className={`dossier-state ${st}`}>
             {st === 'processing'
@@ -188,7 +188,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
                     : '● ANALYSIS COMPLETE'}
           </div>
         </div>
-        <span className="eyebrow">RECORD / {recordNo ?? '···'}</span>
+        <span className="eyebrow">PROJECT / {recordNo ?? '···'}</span>
       </div>
 
       <div className={`dossier-visual${st === 'processing' ? ' scanning' : ''}`}>

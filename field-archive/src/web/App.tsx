@@ -11,8 +11,8 @@ import { putPhoto, useLive } from './lib/live';
 import { useRoute } from './lib/router';
 import { showError, useUi } from './lib/store';
 import { onUploaded, releasePreview, useUploads } from './lib/uploads';
-import { Crate } from './views/Crate';
 import { MapView } from './views/MapView';
+import { TableView } from './views/Table';
 import { Tracks } from './views/Tracks';
 import { installUiSounds } from './lib/sound';
 
@@ -56,20 +56,21 @@ export function App() {
 
   return (
     <>
-      <TopBar />
-      <main className="app-shell">
-        {route.name === 'library' ? <Crate /> : route.name === 'map' ? <MapView /> : <Tracks recordId={bookId} />}
+      {/* 화면 고정: 바깥 페이지는 스크롤하지 않고, 안쪽 목록·옆 패널만 따로 스크롤한다 */}
+      <div className="app-frame">
+        <TopBar />
+        <main className="app-shell">{route.name === 'library' ? <TableView /> : route.name === 'map' ? <MapView /> : <Tracks recordId={bookId} />}</main>
         <SystemFooter />
-      </main>
+      </div>
       <Tray />
       <LaserCursor />
       <ConfirmModal />
       <Toasts />
       {dragging &&
         (bookId ? (
-          <DropOverlay label="DROP TO ADD TRACKS" sub="이 레코드에 바로 들어갑니다" />
+          <DropOverlay label="DROP TO ADD PHOTOS" sub="이 프로젝트에 바로 들어갑니다" />
         ) : (
-          <DropOverlay label="DROP YOUR PHOTOS" sub="(YYYY.MM_TITLE) · 폴더 하나 = 레코드 한 장" />
+          <DropOverlay label="DROP YOUR PHOTOS" sub="(YYYY.MM_TITLE) · 폴더 하나 = 프로젝트 하나 · 테이블 위에 쏟아 놓습니다" />
         ))}
     </>
   );

@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { PageHeading } from '../components/Shell';
 import { api, type BookSummary } from '../lib/api';
-import { type CrateDomain, filterRecords, readPref, safeStorage } from '../lib/crate';
+import { type DomainFilter as CrateDomain, filterProjects as filterRecords, readPref, safeStorage } from '../lib/prefs';
 import { type LatLng, latDms, project } from '../lib/geo';
 import { KakaoLoadError, type KakaoMaps, type KMap, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
 import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
@@ -26,7 +25,7 @@ const CLUSTER_PX = 56;
 /** 오른쪽 위 조사표가 차지하는 폭 — 핀이 그 밑에 숨지 않게 */
 const CARD_SPACE = 280;
 
-/** estimated: 사진 GPS 가 아니라 레코드·파일 이름으로 카카오에서 찾은 추정 위치 */
+/** estimated: 사진 GPS 가 아니라 프로젝트·파일 이름으로 카카오에서 찾은 추정 위치 */
 type Place = { center: LatLng; count: number; firstPhotoId?: string; estimated?: { place: string; query: string } };
 type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'schematic'; why: 'nokey' | 'offline'; code: KakaoLoadFail };
 /** 핀 하나 = 레코드 하나의 화면 위치 (px) */
@@ -113,20 +112,7 @@ export function MapView() {
   };
 
   return (
-    <section className="screen" aria-label="MAP">
-      <PageHeading
-        kicker="GEOGRAPHIC INDEX / FIELD ROUTES"
-        title="SPATIAL"
-        accent="TRACE"
-        after=" MAP"
-        right={
-          <div className="heading-index">
-            <span>{center ? `${latDms(center.lat)}` : 'NO SIGNAL'}</span>
-            <i className="index-rule" />
-            <strong>{pad(located.length, 2)} POINTS</strong>
-          </div>
-        }
-      />
+    <section className="screen screen-map" aria-label="MAP">
       <div className="crate-toolbar map-toolbar">
         <div className="left">
           <span className="label">03 / FIELD POINTS</span>
@@ -140,6 +126,7 @@ export function MapView() {
           </div>
         </div>
         <div className="right">
+          <span className="map-coord">{center ? latDms(center.lat) : 'NO SIGNAL'}</span>
           <button type="button" className={`filter-tab diag-btn${diagOpen ? ' active' : ''}${mode.kind === 'schematic' && mode.why === 'offline' ? ' warn' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
             KAKAO DIAG
           </button>
@@ -150,7 +137,7 @@ export function MapView() {
         </div>
       </div>
       {diagOpen && <KakaoDiag mode={mode} hasKey={!!key} keyHead={key ? `${key.slice(0, 4)}…${key.slice(-2)}` : null} lookups={lookups} onClose={() => setDiagOpen(false)} />}
-      <div className="map-layout">
+      <div className="screen-body map-layout">
         {mode.kind === 'kakao' ? (
           <KakaoBoard maps={mode.maps} {...boardProps} />
         ) : (
@@ -163,7 +150,7 @@ export function MapView() {
             <p>
               현장에서 수집된 공간 기록의 위치 인덱스입니다.
               <br />
-              SELECT A COORDINATE TO INSPECT THE TRACK.
+              SELECT A COORDINATE TO INSPECT THE PROJECT.
             </p>
           </div>
           <div className="ledger-list">
@@ -195,8 +182,8 @@ export function MapView() {
                 </div>
                 <p className="ledger-nogps-note">
                   {mode.kind === 'kakao'
-                    ? '사진에 위치 정보가 없고, 레코드·파일 이름으로도 장소를 찾지 못했습니다.'
-                    : '사진에 위치 정보가 없습니다. 카카오 키를 넣으면 레코드·파일 이름으로 장소를 찾아 봅니다.'}
+                    ? '사진에 위치 정보가 없고, 프로젝트·파일 이름으로도 장소를 찾지 못했습니다.'
+                    : '사진에 위치 정보가 없습니다. 카카오 키를 넣으면 프로젝트·파일 이름으로 장소를 찾아 봅니다.'}
                 </p>
                 {noGps.map((b) => (
                   <button key={b.id} type="button" className="ledger-item nogps" onClick={() => open(b.id)}>
@@ -210,7 +197,7 @@ export function MapView() {
                       <span className="ledger-why">
                         <b>이름 검색</b>{' '}
                         {mode.kind === 'kakao'
-                          ? (lookups[b.id]?.message ?? (placeQueries(b.title, filenames.get(b.id) ?? []).length ? '찾는 중…' : '레코드·파일 이름에서 장소 이름을 찾지 못함'))
+                          ? (lookups[b.id]?.message ?? (placeQueries(b.title, filenames.get(b.id) ?? []).length ? '찾는 중…' : '프로젝트·파일 이름에서 장소 이름을 찾지 못함'))
                           : mode.kind === 'loading'
                             ? '카카오 연결 중…'
                             : `안 함 — ${LOAD_FAIL_TEXT[mode.code]}`}
@@ -221,12 +208,12 @@ export function MapView() {
                 ))}
               </div>
             )}
-            {books.length === 0 && <div className="ledger-footer">NO RECORDS</div>}
+            {books.length === 0 && <div className="ledger-footer">NO PROJECTS</div>}
           </div>
           <div className="ledger-footer">
             COORDINATE SYSTEM : WGS84
             <br />
-            SOURCE : PHOTO EXIF GPS{mode.kind === 'kakao' ? ' · KAKAO REGION' : ''}{located.some((b) => places.get(b.id)?.estimated) ? ' · ≈ NAME MATCH' : ''} / {pad(located.length, 2)} OF {pad(books.length, 2)} RECORDS
+            SOURCE : PHOTO EXIF GPS{mode.kind === 'kakao' ? ' · KAKAO REGION' : ''}{located.some((b) => places.get(b.id)?.estimated) ? ' · ≈ NAME MATCH' : ''} / {pad(located.length, 2)} OF {pad(books.length, 2)} PROJECTS
           </div>
         </aside>
       </div>
@@ -296,7 +283,7 @@ function PinLayer({
             style={{ left: c.x, top: c.y }}
             type="button"
             onClick={() => onCluster(c)}
-            aria-label={`${c.ids.length}개 레코드 묶음`}
+            aria-label={`${c.ids.length}개 프로젝트 묶음`}
             title={c.ids.map((id) => byId.get(id)?.title).join(' · ')}
           >
             <strong>{pad(c.ids.length, 2)}</strong>
@@ -304,10 +291,10 @@ function PinLayer({
         );
       })}
       {list && (
-        <div className="cluster-list" style={{ left: list.x, top: list.y }} role="dialog" aria-label="이 자리의 레코드">
+        <div className="cluster-list" style={{ left: list.x, top: list.y }} role="dialog" aria-label="이 자리의 프로젝트">
           <div className="cluster-list-head">
             <span>
-              {pad(list.ids.length, 2)} RECORDS{' '}
+              {pad(list.ids.length, 2)} PROJECTS{' '}
               {(() => {
                 const r = list.ids.map((id) => regionOf(byId.get(id)?.locationAddress)).find(Boolean);
                 return r ? `/ ${r}` : '';
@@ -350,8 +337,8 @@ function SelectedCard({ book, no, place, onOpen }: { book: BookSummary; no: stri
   return (
     <div className="map-card" aria-live="polite">
       <div className="map-card-head">
-        <span className="eyebrow">SELECTED / REC-{no}</span>
-        <span className="map-card-count">{pad(book.photoCount, 2)} TRACKS</span>
+        <span className="eyebrow">SELECTED / PRJ-{no}</span>
+        <span className="map-card-count">{pad(book.photoCount, 2)} PHOTOS</span>
       </div>
       <h3>{book.title}</h3>
       <div className="map-card-rows">

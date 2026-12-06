@@ -1,11 +1,13 @@
 /** 8단계: 시연 되돌리기 뒤 화면 정리 */
-import { safeStorage } from './crate';
+import { safeStorage } from './prefs';
 
 const NOTICE = 'far.demo.notice';
 export const DEMO_NOTICE_STOPPED = '분석을 안전하게 멈춘 뒤 시연 시작 상태로 되돌렸습니다';
 
 /** 이 앱이 기억해 둔 화면 설정 (트레이·보기·필터) 열쇠들 — 'far.' 로 시작한다 */
-export const screenPrefKeys = (keys: readonly string[]) => keys.filter((k) => k.startsWith('far.') && k !== NOTICE);
+/** 기기 설정(보기 모드·레이저·소리)은 시연 초기화에서도 그대로 둔다 */
+const DEVICE_PREFS = new Set(['far.layout', 'far.laser', 'far.sound', 'far.bgm']);
+export const screenPrefKeys = (keys: readonly string[]) => keys.filter((k) => k.startsWith('far.') && k !== NOTICE && !DEVICE_PREFS.has(k));
 
 let reloading = false;
 
