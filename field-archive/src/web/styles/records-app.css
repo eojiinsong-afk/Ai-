@@ -555,3 +555,16 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 @keyframes pile-sweep { 0% { top:0; opacity:0; } 8% { opacity:1; } 92% { opacity:1; } 100% { top:100%; opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .pile-item, .pile-sweep, .pile-scan::before, .pile-scan::after { animation:none; } .pile-sweep { display:none; } }
 @media (hover:none) { .pile-item:hover { scale:1; translate:0 0; } }
+
+/* SOUND / MUTE 토글 — 작은 레벨 막대 3개 */
+.sound-toggle { margin-left:-6px; }
+.sound-bars { display:inline-flex; align-items:flex-end; gap:2px; height:9px; }
+.sound-bars i { display:block; width:2px; background:currentColor; height:3px; }
+.sound-toggle[aria-pressed="true"] .sound-bars i { background:var(--signal); box-shadow:0 0 5px rgba(242,57,32,.7); animation:sound-bar .9s ease-in-out infinite; }
+.sound-toggle[aria-pressed="true"] .sound-bars i:nth-child(2) { animation-delay:-.3s; }
+.sound-toggle[aria-pressed="true"] .sound-bars i:nth-child(3) { animation-delay:-.6s; }
+.sound-toggle[aria-pressed="false"] .sound-bars i { height:2px; opacity:.6; }
+@keyframes sound-bar { 0%,100% { height:3px; } 50% { height:9px; } }
+@media (prefers-reduced-motion: reduce) { .sound-toggle .sound-bars i { animation:none !important; height:6px; } }
+.laser-toggle { white-space:nowrap; flex:0 0 auto; }
+@media (max-width: 1280px) { .sound-toggle > span:last-child { display:none; } .sound-toggle { padding:0 9px; } }

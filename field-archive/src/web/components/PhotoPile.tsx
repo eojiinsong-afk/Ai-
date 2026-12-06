@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Photo } from '../lib/api';
 import { pileLayout } from '../lib/pile';
+import { play } from '../lib/sound';
 import type { UploadItem } from '../lib/uploads';
 import { TrackCard, UploadCard } from './PhotoCard';
 
@@ -33,6 +34,11 @@ export function PhotoPile({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+  // 더미를 펼칠 때 레이저가 한 번 훑는 소리
+  useEffect(() => {
+    const t = window.setTimeout(() => play('sweep'), 250);
+    return () => window.clearTimeout(t);
   }, []);
 
   const keys = [...photos.map((p) => p.filename), ...uploads.map((u) => u.name)];

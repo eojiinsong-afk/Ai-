@@ -14,6 +14,7 @@ import { onUploaded, releasePreview, useUploads } from './lib/uploads';
 import { Crate } from './views/Crate';
 import { MapView } from './views/MapView';
 import { Tracks } from './views/Tracks';
+import { installUiSounds } from './lib/sound';
 
 export function App() {
   const qc = useQueryClient();
@@ -34,6 +35,9 @@ export function App() {
       off();
     };
   }, [qc]);
+
+  // 효과음 (클릭 틱 · 조준 블립 · 스캔 스윕)
+  useEffect(() => installUiSounds(), []);
 
   // 레코드 화면에 있으면 검색은 그 레코드 안에서 (IN: … × 로 풀 수 있음)
   const bookId = route.name === 'book' ? route.id : null;

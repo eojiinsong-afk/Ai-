@@ -6,6 +6,7 @@ import { queueProgress } from '../lib/records';
 import { go, hrefOf, type Route, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useLaser } from './Laser';
+import { useSound } from '../lib/sound';
 
 const TABS = [
   { no: '01', label: 'CRATE', route: { name: 'library' } },
@@ -18,6 +19,7 @@ export function TopBar() {
   const route = useRoute();
   const current = route.name === 'book' ? 'tracks' : route.name;
   const laser = useLaser();
+  const sound = useSound();
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
 
   return (
@@ -79,6 +81,14 @@ export function TopBar() {
         <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle}>
           <span className="switch-dot" />
           <span>{laser.on ? 'LASER ON' : 'LASER OFF'}</span>
+        </button>
+        <button className="laser-toggle sound-toggle" type="button" aria-pressed={sound.on} onClick={sound.toggle} title={sound.on ? '효과음 끄기' : '효과음 켜기'} aria-label={sound.on ? '효과음 끄기 (MUTE)' : '효과음 켜기'}>
+          <span className="sound-bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>{sound.on ? 'SOUND' : 'MUTE'}</span>
         </button>
       </div>
     </header>
