@@ -530,3 +530,28 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 @media (max-width: 900px) { .tracks-main .photo-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @media (max-width: 760px) { .tracks-main .photo-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (max-width: 480px) { .tracks-main .photo-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .folder-head { grid-template-columns:auto minmax(0,1fr) auto; } .folder-rule { display:none; } }
+
+/* 레코드 검토 화면 — 사진 더미 (PILE) : 비뚤게 겹친 인화지 + 레이저 스캔 */
+.photo-pile { position:relative; margin-top:14px; border:1px dashed var(--paper-16); background:
+  radial-gradient(circle at 50% 40%, rgba(54,123,255,.08), transparent 70%),
+  repeating-linear-gradient(0deg, transparent 0 39px, rgba(255,255,255,.025) 39px 40px),
+  repeating-linear-gradient(90deg, transparent 0 39px, rgba(255,255,255,.025) 39px 40px);
+  overflow:hidden; transition:height .4s; }
+.pile-item { position:absolute; rotate:var(--rot); transition:rotate .32s cubic-bezier(.2,.8,.2,1), scale .32s cubic-bezier(.2,.8,.2,1), translate .32s cubic-bezier(.2,.8,.2,1), left .5s, top .5s;
+  animation:pile-drop .55s cubic-bezier(.2,.9,.25,1) var(--delay,0ms) backwards; }
+.pile-item .photo-card, .tracks-main .pile-item .photo-card { width:100%; height:100%; aspect-ratio:auto; border-color:rgba(255,255,255,.42); box-shadow:0 10px 22px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.4); }
+.pile-item:hover, .pile-item:focus-within { z-index:900 !important; rotate:0deg; scale:1.1; translate:0 -10px; }
+.pile-item:hover .photo-card, .pile-item:focus-within .photo-card { border-color:var(--signal); box-shadow:0 22px 44px rgba(0,0,0,.6), 0 0 0 1px var(--signal), 0 0 22px rgba(242,57,32,.35); }
+.pile-item:has(.selected) { rotate:calc(var(--rot) * .35); }
+.pile-scan { position:absolute; inset:0; z-index:8; overflow:hidden; pointer-events:none; opacity:0; transition:opacity .2s; }
+.pile-scan::before, .pile-scan::after { content:''; position:absolute; left:0; right:0; top:0; animation:pile-scan 1.15s linear infinite; }
+.pile-scan::before { height:2px; margin-top:-1px; background:var(--signal); box-shadow:0 0 8px 2px rgba(242,57,32,.75); }
+.pile-scan::after { height:34%; translate:0 -100%; background:linear-gradient(180deg, transparent, rgba(242,57,32,.22)); }
+.pile-item:hover .pile-scan, .pile-item:focus-within .pile-scan { opacity:1; }
+.pile-sweep { position:absolute; left:0; right:0; top:0; z-index:950; height:2px; background:var(--signal); box-shadow:0 0 14px 3px rgba(242,57,32,.6); pointer-events:none; animation:pile-sweep 1.6s .25s cubic-bezier(.45,0,.3,1) both; }
+.pile-sweep::after { content:''; position:absolute; left:0; right:0; bottom:2px; height:60px; background:linear-gradient(180deg, transparent, rgba(242,57,32,.12)); }
+@keyframes pile-drop { from { opacity:0; translate:0 -36px; scale:1.16; } }
+@keyframes pile-scan { from { top:0; } to { top:100%; } }
+@keyframes pile-sweep { 0% { top:0; opacity:0; } 8% { opacity:1; } 92% { opacity:1; } 100% { top:100%; opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .pile-item, .pile-sweep, .pile-scan::before, .pile-scan::after { animation:none; } .pile-sweep { display:none; } }
+@media (hover:none) { .pile-item:hover { scale:1; translate:0 0; } }

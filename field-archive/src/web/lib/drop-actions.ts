@@ -37,7 +37,10 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
   } else if (loose?.skipped) {
     ui.toast(`올릴 사진이 없습니다${skippedNote(loose.skipped)}`, 'error');
   }
-  if (folders.length === 1 && !loose && lastBookId) go({ name: 'book', id: lastBookId });
+  if (folders.length === 1 && !loose && lastBookId) {
+    ui.setPileFor(lastBookId);
+    go({ name: 'book', id: lastBookId });
+  }
 }
 
 /** 서재에서 물어본 이름으로 책을 만들고 올리기 */
@@ -50,6 +53,7 @@ export async function createBookForLoose(qc: QueryClient, name: string) {
   ui.setLoose(null);
   ui.toast(`${created ? '새 책' : '이미 있는 책'} '${book.title}'에 사진 ${loose.files.length}장을 올립니다${skippedNote(loose.skipped)}`);
   void qc.invalidateQueries({ queryKey: ['books'] });
+  ui.setPileFor(book.id);
   go({ name: 'book', id: book.id });
 }
 
@@ -62,6 +66,7 @@ export function dropOnBook(bookId: string, groups: DropGroup<File>[]) {
     return;
   }
   enqueueUploads(bookId, files);
+  useUi.getState().setPileFor(bookId);
   useUi.getState().toast(`사진 ${files.length}장을 올립니다${skippedNote(skipped)}`);
 }
 

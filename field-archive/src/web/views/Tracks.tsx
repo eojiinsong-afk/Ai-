@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dossier } from '../components/Dossier';
 import { TrackCard, UploadCard } from '../components/PhotoCard';
+import { PhotoPile } from '../components/PhotoPile';
 import { PageHeading } from '../components/Shell';
 import { api, type Book, type BookDetail, type Domain, type Photo } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
@@ -32,6 +33,13 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const searching = searchActive({ q, tags, domain });
   const [filter, setFilter] = useState<TrackFilter>('all');
   useEffect(() => setFilter('all'), [recordId]);
+  // 레코드 화면: 사진 더미(PILE) / 격자(GRID). 방금 폴더를 놓은 레코드는 더미로 먼저 보여 준다
+  const pileFor = useUi((s) => s.pileFor);
+  const [layout, setLayout] = useState<'pile' | 'grid'>(() => (recordId && pileFor === recordId ? 'pile' : 'grid'));
+  useEffect(() => setLayout(recordId && useUi.getState().pileFor === recordId ? 'pile' : 'grid'), [recordId]);
+  useEffect(() => {
+    if (recordId && pileFor === recordId) setLayout('pile');
+  }, [pileFor, recordId]);
   // 전체 보기 / 폴더(레코드)별 보기 — 여러 레코드가 섞인 목록에서만
   const [view, setViewState] = useState<TrackView>(() => readPref(VIEW_KEY, ['all', 'folder'], 'all'));
   const setView = (v: TrackView) => {
@@ -127,6 +135,21 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               ))}
             </div>
           </div>
+          {recordId && (
+            <div className="view-toggle" role="radiogroup" aria-label="Layout">
+              <span className="view-toggle-label">LAYOUT</span>
+              {(
+                [
+                  ['pile', 'PILE'],
+                  ['grid', 'GRID'],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} type="button" role="radio" aria-checked={layout === v} className={`filter-tab${layout === v ? ' active' : ''}`} onClick={() => setLayout(v)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {!recordId && (
             <div className="view-toggle" role="radiogroup" aria-label="View">
               <span className="view-toggle-label">VIEW</span>
@@ -142,7 +165,9 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               ))}
             </div>
           )}
-          {byFolder && list.length > 0 ? (
+          {recordId && layout === 'pile' && (list.length > 0 || activeUploads.length > 0) ? (
+            <PhotoPile photos={list} uploads={filter === 'all' ? activeUploads : []} recordDomain={record?.category ?? null} paired={paired} onSelect={select} />
+          ) : byFolder && list.length > 0 ? (
             <div className="photo-folders" aria-label="Tracks by folder">
               {groupTracksByRecord(list, (id) => numbers.get(id) ?? '~').map((g) => {
                 const b = books.get(g.bookId);
