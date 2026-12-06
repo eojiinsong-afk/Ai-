@@ -496,3 +496,11 @@ div.ledger-item.active { box-shadow:inset 2px 0 0 var(--signal); }
 .demo-reset:hover:not(:disabled) i { color:var(--signal); }
 .demo-reset:disabled { cursor:wait; }
 .demo-reset .spinner { width:8px; height:8px; }
+
+/* 이름 검색으로 찾은 추정 위치 (≈) — 사진 GPS 핀과 구분: 속이 빈 점선 핀 */
+.map-pin.estimated .pin-core { background:transparent; border:1px dashed var(--paper-90); box-shadow:none; }
+.map-pin.estimated .pin-core::before,.map-pin.estimated .pin-core::after { opacity:.35; }
+.map-pin.estimated .pin-label { border-style:dashed; color:var(--paper-70); }
+.map-pin.estimated:hover .pin-core,.map-pin.estimated.active .pin-core { background:rgba(242,57,32,.18); border-color:var(--signal); }
+.ledger-est { margin-right:6px; padding:1px 4px; border:1px dashed var(--signal); color:var(--signal); font-style:normal; font:8px var(--font-mono); letter-spacing:.08em; }
+.ledger-nogps-note { margin:0; padding:0 12px 8px; color:var(--paper-48); font:10px/1.5 var(--font-kr); }

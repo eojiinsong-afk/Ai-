@@ -215,6 +215,19 @@ export function insertPhoto(
   return getPhoto(db, id)!;
 }
 
+/**
+ * 위치가 없던 사진에 위치만 채운다 (같은 원본을 다시 놓았는데 이번에는 위치를 읽었을 때).
+ * 이미 위치가 있으면 그대로 두고 null.
+ */
+export function fillMissingGps(db: Db, id: string, gps: { lat: number; lng: number; alt: number | null }): Photo | null {
+  const p = getPhoto(db, id);
+  if (!p || (p.metadata as { gps?: unknown }).gps) return null;
+  const metadata = { ...p.metadata, gps };
+  const warnings = (p.warnings as Array<{ code?: string }>).filter((w) => w?.code !== 'no_gps');
+  db.prepare('UPDATE archive_photos SET metadata_json = ?, warnings_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(metadata), JSON.stringify(warnings), nowIso(), id);
+  return getPhoto(db, id);
+}
+
 export function getPhoto(db: Db, id: string): Photo | null {
   const r = db.prepare('SELECT * FROM archive_photos WHERE id = ?').get(id) as Row | undefined;
   return r ? toPhoto(r) : null;

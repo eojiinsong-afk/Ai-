@@ -4,7 +4,9 @@
  */
 import path from 'node:path';
 import type { Db } from '../db/db';
-import { DuplicatePhotoError, type DuplicateInfo, findByFingerprint, insertPhoto, type Photo } from '../db/repo/photos';
+import { DuplicatePhotoError, type DuplicateInfo, fillMissingGps, findByFingerprint, insertPhoto, type Photo } from '../db/repo/photos';
+import { detectImage } from '../images/detect';
+import { readPhotoMetadata } from '../images/exif';
 import { type ProcessOptions, processPhoto, UnsupportedFileError } from '../images/pipeline';
 
 export interface IngestContext {
@@ -15,7 +17,7 @@ export interface IngestContext {
 
 export type IngestResult =
   | { status: 'added'; photo: Photo; timingsMs: number }
-  | { status: 'duplicate'; filename: string; existing: DuplicateInfo; message: string }
+  | { status: 'duplicate'; filename: string; existing: DuplicateInfo; message: string; /** 위치가 없던 기존 사진에 이번에 위치를 채웠으면 그 사진 */ gpsFilled?: Photo }
   | { status: 'skipped'; filename: string; reason: string; category: 'video' | 'sidecar' | 'image' | 'other' };
 
 export async function ingestPhoto(ctx: IngestContext, bookId: string, bytes: Buffer, filename: string): Promise<IngestResult> {
@@ -29,7 +31,12 @@ export async function ingestPhoto(ctx: IngestContext, bookId: string, bytes: Buf
     });
     if (r.status === 'duplicate') {
       const existing = findByFingerprint(ctx.db, r.fingerprint)!;
-      return { status: 'duplicate', filename: name, existing, message: `이미 '${existing.bookLabel}' 책에 있음` };
+      // 예전에 위치를 못 읽은 사진이면, 이번에 읽은 위치로 채운다 (같은 원본 폴더를 다시 놓기)
+      const det = detectImage(bytes, name);
+      const meta = det.supported ? await readPhotoMetadata(bytes, det.kind) : null;
+      const gpsFilled = meta?.gps ? (fillMissingGps(ctx.db, existing.photoId, meta.gps) ?? undefined) : undefined;
+      const message = gpsFilled ? `이미 '${existing.bookLabel}' 책에 있음 · 위치 정보를 채웠습니다` : `이미 '${existing.bookLabel}' 책에 있음`;
+      return { status: 'duplicate', filename: name, existing, message, ...(gpsFilled ? { gpsFilled } : {}) };
     }
     const photo = insertPhoto(ctx.db, ctx.dataDir, bookId, name, r);
     return { status: 'added', photo, timingsMs: Date.now() - started };

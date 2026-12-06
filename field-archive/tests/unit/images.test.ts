@@ -371,6 +371,27 @@ describe('사진 정보 해석 세부', () => {
     expect(parseGps({ GPSLatitude: [0, 0, 0], GPSLongitude: [0, 0, 0] })).toBeNull();
     expect(parseGps({})).toBeNull();
   });
+
+  it('위치: 카메라마다 다른 적는 방식도 읽는다', () => {
+    const near = (lat: number, lng: number) => ({ lat: expect.closeTo(lat, 4), lng: expect.closeTo(lng, 4) });
+    // XMP 방식 "도,분.소수 반구"
+    expect(parseGps({ GPSLatitude: '37,34.776N', GPSLongitude: '126,58.62E' })).toMatchObject(near(37.5796, 126.977));
+    // 글자 DMS (°, deg, 따옴표) + 반구가 글자 안에만
+    expect(parseGps({ GPSLatitude: `37°34'46.56"N`, GPSLongitude: `126 deg 58' 37.20" E` })).toMatchObject(near(37.5796, 126.977));
+    // 분수 글자, 반구 표시가 배열·글자 코드
+    expect(parseGps({ GPSLatitude: '33/1 52/1 4/1', GPSLatitudeRef: ['S'], GPSLongitude: '151/1 12/1 26/1', GPSLongitudeRef: 69 })).toMatchObject(near(-33.8678, 151.2072));
+    // 'South'·'West' 처럼 길게 적어도
+    expect(parseGps({ GPSLatitude: [22, 54, 30], GPSLatitudeRef: 'South', GPSLongitude: [43, 11, 47], GPSLongitudeRef: 'West' })).toMatchObject(near(-22.9083, -43.1964));
+    // 이미 음수로 적고 반구 표시는 없음
+    expect(parseGps({ GPSLatitude: -33.8678, GPSLongitude: 151.2072 })).toMatchObject(near(-33.8678, 151.2072));
+    // 초 칸의 분모가 0 (값 없음) → 도·분만으로
+    expect(parseGps({ GPSLatitude: ['37/1', '34/1', '0/0'], GPSLatitudeRef: 'N', GPSLongitude: ['126/1', '58/1', '0/0'], GPSLongitudeRef: 'E' })).toMatchObject(near(37.5667, 126.9667));
+    // exifr 가 계산해 둔 값만 있을 때
+    expect(parseGps({ latitude: 35.1796, longitude: 129.0756 })).toMatchObject(near(35.1796, 129.0756));
+    // 깨진 값
+    expect(parseGps({ GPSLatitude: 'abc', GPSLongitude: '127' })).toBeNull();
+    expect(parseGps({ GPSLatitude: [95, 0, 0], GPSLatitudeRef: 'N', GPSLongitude: [10, 0, 0] })).toBeNull();
+  });
 });
 
 describe('[맥에서 직접] 내 사진으로 확인 — tests/fixtures/local 에 사진을 넣으면 실행', () => {

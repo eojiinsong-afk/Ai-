@@ -4,9 +4,10 @@ import { PageHeading } from '../components/Shell';
 import { api, type BookSummary } from '../lib/api';
 import { type CrateDomain, filterRecords, readPref, safeStorage } from '../lib/crate';
 import { type LatLng, latDms, project } from '../lib/geo';
-import { type KakaoMaps, type KMap, loadKakao } from '../lib/kakao';
+import { type KakaoMaps, type KMap, loadKakao, searchPlaces } from '../lib/kakao';
 import { boundsOf, clusterPoints, needsGeocode, type PinCluster, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
-import { useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
+import { useBookFilenames, useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
+import { estimatedPlace, needsPlaceLookup, pickPlace, placeQueries, regionFromAddress } from '../lib/place-name';
 import { domainWord, kindLabel, pad, sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { useUi } from '../lib/store';
@@ -23,7 +24,8 @@ const CLUSTER_PX = 56;
 /** 오른쪽 위 조사표가 차지하는 폭 — 핀이 그 밑에 숨지 않게 */
 const CARD_SPACE = 280;
 
-type Place = { center: LatLng; count: number; firstPhotoId: string };
+/** estimated: 사진 GPS 가 아니라 레코드·파일 이름으로 카카오에서 찾은 추정 위치 */
+type Place = { center: LatLng; count: number; firstPhotoId?: string; estimated?: { place: string; query: string } };
 type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'schematic'; why: 'nokey' | 'offline' };
 /** 핀 하나 = 레코드 하나의 화면 위치 (px) */
 type Pos = Map<string, { x: number; y: number }>;
@@ -35,7 +37,8 @@ type Pos = Map<string, { x: number; y: number }>;
 export function MapView() {
   const { data } = useBooks();
   const numbers = useRecordNumbers();
-  const places = useRecordPlaces();
+  const gpsPlaces = useRecordPlaces();
+  const filenames = useBookFilenames();
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: Infinity });
   const [domain, setDomainState] = useState<CrateDomain>(() => readPref(DOMAIN_KEY, ['all', 'arch', 'exh'], 'all'));
   const setDomain = (d: CrateDomain) => {
@@ -48,6 +51,16 @@ export function MapView() {
   };
 
   const all = useMemo(() => sortRecords(data?.books ?? [], true), [data]);
+  // 사진 GPS 가 늘 먼저. GPS 가 없는 레코드만 이름으로 찾은 추정 위치(≈)를 쓴다.
+  const places = useMemo(() => {
+    const m = new Map<string, Place>(gpsPlaces);
+    for (const b of all) {
+      if (m.has(b.id)) continue;
+      const e = estimatedPlace(b.locationAddress);
+      if (e) m.set(b.id, { center: { lat: e.lat, lng: e.lng }, count: 0, estimated: { place: e.place, query: e.query } });
+    }
+    return m;
+  }, [gpsPlaces, all]);
   const books = useMemo(() => filterRecords(all, domain), [all, domain]);
   const located = books.filter((b) => places.has(b.id));
   const noGps = books.filter((b) => !places.has(b.id));
@@ -72,11 +85,12 @@ export function MapView() {
     };
   }, [key, config.isPending]);
 
-  useReverseGeocode(mode.kind === 'kakao' ? mode.maps : null, all, places);
+  useReverseGeocode(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces);
+  usePlaceLookup(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces, filenames);
 
   const open = (bookId: string) => {
     const place = places.get(bookId);
-    if (place) useUi.getState().openPhoto(place.firstPhotoId);
+    if (place?.firstPhotoId) useUi.getState().openPhoto(place.firstPhotoId);
     go({ name: 'book', id: bookId });
   };
 
@@ -150,6 +164,7 @@ export function MapView() {
                     <span>
                       <span className="ledger-name">{b.title}</span>
                       <span className="ledger-meta">
+                        {place.estimated && <em className="ledger-est">≈ NAME MATCH</em>}
                         {regionOf(b.locationAddress) ?? `${place.center.lat.toFixed(4)}, ${place.center.lng.toFixed(4)}`} / {kindLabel(b.category)}
                       </span>
                     </span>
@@ -163,9 +178,14 @@ export function MapView() {
             {noGps.length > 0 && (
               <div className="ledger-nogps" role="group" aria-label="NO GPS">
                 <div className="ledger-nogps-head">
-                  <span>NO GPS</span>
+                  <span>NO GPS · LOCATION UNSET</span>
                   <strong>{pad(noGps.length, 2)}</strong>
                 </div>
+                <p className="ledger-nogps-note">
+                  {mode.kind === 'kakao'
+                    ? '사진에 위치 정보가 없고, 레코드·파일 이름으로도 장소를 찾지 못했습니다.'
+                    : '사진에 위치 정보가 없습니다. 카카오 키를 넣으면 레코드·파일 이름으로 장소를 찾아 봅니다.'}
+                </p>
                 {noGps.map((b) => (
                   <button key={b.id} type="button" className="ledger-item nogps" onClick={() => open(b.id)}>
                     <span className="ledger-no">{(numbers.get(b.id) ?? '').slice(1)}</span>
@@ -183,7 +203,7 @@ export function MapView() {
           <div className="ledger-footer">
             COORDINATE SYSTEM : WGS84
             <br />
-            SOURCE : PHOTO EXIF GPS{mode.kind === 'kakao' ? ' · KAKAO REGION' : ''} / {pad(located.length, 2)} OF {pad(books.length, 2)} RECORDS
+            SOURCE : PHOTO EXIF GPS{mode.kind === 'kakao' ? ' · KAKAO REGION' : ''}{located.some((b) => places.get(b.id)?.estimated) ? ' · ≈ NAME MATCH' : ''} / {pad(located.length, 2)} OF {pad(books.length, 2)} RECORDS
           </div>
         </aside>
       </div>
@@ -236,9 +256,10 @@ function PinLayer({
         if (c.ids.length === 1) {
           const b = byId.get(c.ids[0]!)!;
           return (
-            <button key={b.id} className={`map-pin${selected === b.id ? ' active' : ''}`} style={{ left: c.x, top: c.y }} type="button" onClick={() => onSelect(b.id)} data-book={b.title}>
+            <button key={b.id} className={`map-pin${selected === b.id ? ' active' : ''}${places.get(b.id)?.estimated ? ' estimated' : ''}`} style={{ left: c.x, top: c.y }} type="button" onClick={() => onSelect(b.id)} data-book={b.title}>
               <span className="pin-core" />
               <span className="pin-label">
+                {places.get(b.id)?.estimated ? '≈ ' : ''}
                 {numbers.get(b.id)} / {b.title}
               </span>
             </button>
@@ -289,7 +310,7 @@ function PinLayer({
                 <span className="ledger-no">{(numbers.get(id) ?? '').slice(1)}</span>
                 <span className="cluster-list-name">{b.title}</span>
                 <span className="cluster-list-meta">
-                  {b.visitYm ?? 'UNDATED'} · {kindLabel(b.category)} · {pad(places.get(id)?.count ?? 0, 2)} GPS
+                  {b.visitYm ?? 'UNDATED'} · {kindLabel(b.category)} · {places.get(id)?.estimated ? '≈ NAME' : `${pad(places.get(id)?.count ?? 0, 2)} GPS`}
                 </span>
               </button>
             );
@@ -319,7 +340,12 @@ function SelectedCard({ book, no, place, onOpen }: { book: BookSummary; no: stri
         <span>{region ?? '—'}</span>
         <span className="meta-key">COORD</span>
         <span>
+          {place.estimated ? '≈ ' : ''}
           {place.center.lat.toFixed(4)}, {place.center.lng.toFixed(4)}
+        </span>
+        <span className="meta-key">SOURCE</span>
+        <span title={place.estimated ? `"${place.estimated.query}" → ${place.estimated.place}` : undefined}>
+          {place.estimated ? `이름 검색 · ${place.estimated.place || place.estimated.query}` : `사진 GPS · ${pad(place.count, 2)}장`}
         </span>
       </div>
       <div className="map-card-actions">
@@ -579,7 +605,8 @@ function useReverseGeocode(maps: KakaoMaps | null, books: BookSummary[], places:
     if (!maps || running.current) return;
     const todo = books.filter((b) => {
       const p = places.get(b.id);
-      return p && !tried.current.has(b.id) && needsGeocode(b.locationAddress, p.center);
+      const fromName = (b.locationAddress as { source?: unknown } | null)?.source === 'kakao-place';
+      return p && !tried.current.has(b.id) && (fromName || needsGeocode(b.locationAddress, p.center));
     });
     if (!todo.length) return;
     running.current = true;
@@ -606,4 +633,42 @@ function useReverseGeocode(maps: KakaoMaps | null, books: BookSummary[], places:
       running.current = false;
     })();
   }, [maps, books, places]);
+}
+
+/**
+ * 사진에 GPS 가 하나도 없는 레코드: 레코드 이름 → 파일 이름 순서로 카카오 장소 검색을 해 보고,
+ * 이름이 맞는 장소를 찾으면 '추정 위치'로 저장한다. 화면을 연 동안 레코드마다 한 번만, 하나씩.
+ */
+function usePlaceLookup(maps: KakaoMaps | null, books: BookSummary[], gpsPlaces: Map<string, Place>, filenames: Map<string, string[]>) {
+  const tried = useRef(new Set<string>());
+  const running = useRef(false);
+  useEffect(() => {
+    if (!maps || running.current) return;
+    const todo = books.flatMap((b) => {
+      if (gpsPlaces.has(b.id) || tried.current.has(b.id) || b.photoCount === 0) return [];
+      const queries = placeQueries(b.title, filenames.get(b.id) ?? []);
+      return needsPlaceLookup(b.locationAddress, queries) ? [{ b, queries }] : [];
+    });
+    if (!todo.length) return;
+    running.current = true;
+    void (async () => {
+      for (const { b, queries } of todo) {
+        tried.current.add(b.id);
+        try {
+          for (const q of queries) {
+            const hit = pickPlace(q, await searchPlaces(maps, q));
+            if (!hit) continue;
+            const region = regionFromAddress(hit.address_name || hit.road_address_name || '') || hit.place_name;
+            await api.updateBook(b.id, {
+              locationAddress: { region, lat: Number(hit.y), lng: Number(hit.x), source: 'kakao-place', place: hit.place_name, query: q, at: new Date().toISOString() },
+            });
+            break;
+          }
+        } catch {
+          /* 다음에 화면을 열 때 다시 */
+        }
+      }
+      running.current = false;
+    })();
+  }, [maps, books, gpsPlaces, filenames]);
 }

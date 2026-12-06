@@ -87,8 +87,11 @@ function centroid(photos: readonly Photo[]): { lat: number; lng: number } | null
 
 /** 지도에서 찾아 둔 동네 이름 (서울 종로구 원서동) */
 export const regionOf = (book: Pick<Book, 'locationAddress'> | undefined): string | null => {
-  const r = (book?.locationAddress as { region?: unknown } | null | undefined)?.region;
-  return typeof r === 'string' && r.trim() ? r.trim() : null;
+  const a = book?.locationAddress as { region?: unknown; source?: unknown } | null | undefined;
+  const r = a?.region;
+  if (typeof r !== 'string' || !r.trim()) return null;
+  // 사진 GPS 가 아니라 이름으로 찾은 위치는 '추정'이라고 밝힌다
+  return a?.source === 'kakao-place' ? `${r.trim()} (추정)` : r.trim();
 };
 
 /** 사진 옆 조사표 줄 (빈 줄은 뺀다) */

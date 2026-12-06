@@ -36,3 +36,17 @@ export function useRecordPlaces() {
     return new Map([...byBook].map(([id, e]) => [id, { center: centroid(e.points)!, count: e.points.length, firstPhotoId: e.first.id }]));
   }, [data]);
 }
+
+/** 레코드마다 사진 파일 이름 (GPS 없는 레코드의 장소 이름 찾기용) */
+export function useBookFilenames() {
+  const { data } = useAllTracks();
+  return useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of data?.items ?? []) {
+      const list = m.get(p.bookId);
+      if (list) list.push(p.filename);
+      else m.set(p.bookId, [p.filename]);
+    }
+    return m;
+  }, [data]);
+}

@@ -127,6 +127,7 @@ export function bookRoutes(app: FastifyInstance, ctx: AppContext) {
       bus.emit({ type: 'books-changed' });
       queue.wake();
     }
+    if (r.status === 'duplicate' && r.gpsFilled) bus.emit({ type: 'photo-updated', photo: r.gpsFilled });
     return r;
   });
 }
@@ -136,13 +137,29 @@ export interface LocationAddress {
   region: string;
   lat: number;
   lng: number;
-  source: 'kakao';
+  /** kakao = 사진 GPS 좌표의 동네 이름 / kakao-place = 사진에 GPS 가 없어 레코드 이름으로 찾은 장소 (추정 위치) */
+  source: 'kakao' | 'kakao-place';
+  /** kakao-place: 찾은 장소 이름과 찾을 때 쓴 말 */
+  place?: string;
+  query?: string;
   at: string;
 }
+const shortText = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 export function cleanAddress(v: unknown): LocationAddress | null {
   if (v === null) return null;
   const a = v as Partial<LocationAddress> | undefined;
   const ok = a && typeof a.region === 'string' && a.region.trim() && a.region.length <= 120 && Number.isFinite(a.lat) && Number.isFinite(a.lng) && Math.abs(a.lat!) <= 90 && Math.abs(a.lng!) <= 180;
   if (!ok) throw new UserError('위치 정보 형식이 올바르지 않습니다');
-  return { region: a.region!.trim(), lat: a.lat!, lng: a.lng!, source: 'kakao', at: typeof a.at === 'string' ? a.at : new Date().toISOString() };
+  const source = a.source === 'kakao-place' ? 'kakao-place' : 'kakao';
+  const place = source === 'kakao-place' ? shortText(a.place, 80) : undefined;
+  const query = source === 'kakao-place' ? shortText(a.query, 80) : undefined;
+  return {
+    region: a.region!.trim(),
+    lat: a.lat!,
+    lng: a.lng!,
+    source,
+    ...(place ? { place } : {}),
+    ...(query ? { query } : {}),
+    at: typeof a.at === 'string' ? a.at : new Date().toISOString(),
+  };
 }

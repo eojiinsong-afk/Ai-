@@ -322,4 +322,38 @@ describe('7단계: 지도 설정·동네 이름', () => {
     }
     expect((await patch({ locationAddress: null })).json().book.locationAddress).toBeNull();
   });
+
+  it('이름 검색으로 찾은 추정 위치는 출처·장소 이름·찾은 말을 함께 저장한다', async () => {
+    const bookId = (await post('/api/books', { title: '공간 사옥 답사' })).json().book.id;
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/books/${bookId}`, payload });
+    const addr = { region: '서울 종로구 원서동', lat: 37.5762, lng: 126.9879, source: 'kakao-place', place: '아라리오뮤지엄 인 스페이스', query: '공간 사옥', at: '2026-12-05T00:00:00.000Z' };
+    expect((await patch({ locationAddress: addr })).json().book.locationAddress).toMatchObject({ source: 'kakao-place', place: '아라리오뮤지엄 인 스페이스', query: '공간 사옥' });
+    // 다른 출처 이름은 'kakao' 로, 장소 이름은 버린다
+    const other = (await patch({ locationAddress: { ...addr, source: 'evil' } })).json().book.locationAddress;
+    expect(other.source).toBe('kakao');
+    expect(other.place).toBeUndefined();
+  });
+});
+
+describe('위치 보완', () => {
+  it('예전에 위치를 못 읽은 사진은, 같은 원본을 다시 놓으면 위치만 채운다', async () => {
+    const bookId = (await post('/api/books', { title: '세운상가' })).json().book.id;
+    const bytes = await sharp({ create: { width: 40, height: 30, channels: 3, background: { r: 9, g: 99, b: 199 } } })
+      .jpeg()
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 34/1 1344/100', GPSLongitudeRef: 'E', GPSLongitude: '126/1 59/1 3732/100' } })
+      .toBuffer();
+    const first = await upload(bookId, 'SEUN.JPG', bytes);
+    expect(first.photo.metadata.gps.lat).toBeCloseTo(37.5704, 3);
+    // 예전 읽기 방식이 위치를 놓쳤던 상황을 흉내
+    db.prepare("UPDATE archive_photos SET metadata_json = json_remove(metadata_json, '$.gps') WHERE id = ?").run(first.photo.id);
+    events.length = 0;
+
+    const again = await upload(bookId, 'SEUN.JPG', bytes);
+    expect(again.status).toBe('duplicate');
+    expect(again.message).toContain('위치 정보를 채웠습니다');
+    expect(again.gpsFilled.metadata.gps.lng).toBeCloseTo(126.9937, 3);
+    expect(events.some((e) => e.type === 'photo-updated')).toBe(true);
+    // 이미 위치가 있으면 그대로 (한 번 더 놓아도 메시지 없음)
+    expect((await upload(bookId, 'SEUN.JPG', bytes)).message).not.toContain('위치');
+  });
 });

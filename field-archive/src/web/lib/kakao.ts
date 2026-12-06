@@ -2,6 +2,7 @@
  * 카카오 지도 SDK 불러오기 — 키가 있을 때만, 한 번만. 못 불러오면(인터넷·도메인 등록 문제) 도식 지도판으로 돌아간다.
  * 쓰는 부분만 타입을 적어 둔다.
  */
+import type { PlaceResult } from './place-name';
 
 export interface KLatLng {
   getLat(): number;
@@ -33,7 +34,10 @@ export interface KakaoMaps {
     Geocoder: new () => {
       coord2RegionCode(lng: number, lat: number, cb: (result: Array<{ region_type: string; region_1depth_name: string; region_2depth_name: string; region_3depth_name: string }>, status: string) => void): void;
     };
-    Status: { OK: string };
+    Places: new () => {
+      keywordSearch(query: string, cb: (result: PlaceResult[], status: string) => void, opts?: { size?: number }): void;
+    };
+    Status: { OK: string; ZERO_RESULT?: string };
   };
 }
 
@@ -41,6 +45,26 @@ declare global {
   interface Window {
     kakao?: { maps: KakaoMaps };
   }
+}
+
+/** 카카오 장소 검색 한 번 — 결과가 없거나 실패하면 빈 목록 */
+export function searchPlaces(maps: KakaoMaps, query: string, timeoutMs = 8000): Promise<PlaceResult[]> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve([]), timeoutMs);
+    try {
+      new maps.services.Places().keywordSearch(
+        query,
+        (result, status) => {
+          window.clearTimeout(timer);
+          resolve(status === maps.services.Status.OK && Array.isArray(result) ? result : []);
+        },
+        { size: 5 },
+      );
+    } catch {
+      window.clearTimeout(timer);
+      resolve([]);
+    }
+  });
 }
 
 let pending: Promise<KakaoMaps> | null = null;

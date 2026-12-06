@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { PageHeading } from '../components/Shell';
 import { Jacket } from '../components/Jacket';
 import { RecordCrate } from '../components/RecordCrate';
 import type { BookSummary } from '../lib/api';
@@ -46,19 +45,6 @@ export function Crate() {
 
   return (
     <section className="screen" aria-label="CRATE">
-      <PageHeading
-        kicker="FIELD LIBRARY / VOLUME 026"
-        title="THE"
-        accent="CRATE"
-        after=" INDEX"
-        right={
-          <div className="heading-index">
-            <span>ARCHIVE STATUS</span>
-            <i className="index-rule" />
-            <strong>{pad(all.length, 2)} RECORDS</strong>
-          </div>
-        }
-      />
 
       {/* 창 어디에 놓아도 받지만, 이 칸 위에서는 시안처럼 다홍으로 반응 */}
       <div

@@ -45,7 +45,7 @@ const EXIFR_OPTIONS: ExifrOptions = {
   exif: true,
   gps: true,
   tiff: true,
-  xmp: false,
+  xmp: true, // 일부 카메라·편집 앱은 위치를 XMP 에만 적는다 (exif:GPSLatitude="37,33.95N")
   icc: false,
   iptc: false,
   jfif: false,
@@ -96,25 +96,62 @@ export function parseOffset(v: unknown): string | null {
   return /^[+\-]\d{2}:\d{2}$/.test(s) ? s : null;
 }
 
-/** [도, 분, 초] 또는 숫자 → 십진수 */
-function toDecimal(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (Array.isArray(v) && v.length >= 1 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) {
-    const [d = 0, m = 0, s = 0] = v as number[];
-    return d + m / 60 + s / 3600;
-  }
-  return null;
+/** 분수 글자 "5760/100" · 숫자 글자 → 숫자. 분모가 0 이면 null */
+function num(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  const frac = /^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(t);
+  if (frac) return Number(frac[2]) === 0 ? null : Number(frac[1]) / Number(frac[2]);
+  return /^-?\d+(?:\.\d+)?$/.test(t) ? Number(t) : null;
 }
 
+/** 좌표 한 개 → { 십진수, 글자 안에 적힌 반구 } */
+export function toDecimal(v: unknown): { value: number; hemi: string | null } | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? { value: v, hemi: null } : null;
+  if (Array.isArray(v)) {
+    // [도, 분, 초] — 분·초의 분모가 0 인 기기(값 없음)는 0 으로, 도는 꼭 있어야 한다
+    const parts = v.map(num);
+    if (parts[0] === null || parts[0] === undefined) return null;
+    const [d, m, s] = [parts[0], parts[1] ?? 0, parts[2] ?? 0];
+    return { value: Math.sign(d || 1) * (Math.abs(d) + Math.abs(m) / 60 + Math.abs(s) / 3600), hemi: null };
+  }
+  if (typeof v !== 'string') return null;
+  const t = v.trim().toUpperCase();
+  const hemi = /[NSEW]/.exec(t)?.[0] ?? null;
+  // "37/1 33/1 5760/100", "37,33.9512N", "37 deg 33' 57.60\" N", "37°33'57.6\"N", "-33.86"
+  const nums = t.replace(/[NSEW]/g, ' ').match(/-?\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?/g);
+  if (!nums?.length) return null;
+  const r = toDecimal(nums.slice(0, 3).map((x) => x.replace(/\s+/g, '')));
+  return r ? { value: r.value, hemi } : null;
+}
+
+/** 반구 표시: 'S' · ['S'] · 'South' · 글자 코드 → 첫 글자 */
+const refLetter = (v: unknown): string => {
+  const x = Array.isArray(v) ? v[0] : v;
+  if (typeof x === 'number') return String.fromCharCode(x).toUpperCase();
+  return String(x ?? '').trim().charAt(0).toUpperCase();
+};
+
 export function parseGps(raw: Raw): GpsPoint | null {
-  let lat = toDecimal(raw.GPSLatitude);
-  let lng = toDecimal(raw.GPSLongitude);
-  if (lat === null || lng === null) return null;
-  if (String(raw.GPSLatitudeRef ?? '').toUpperCase().startsWith('S')) lat = -Math.abs(lat);
-  if (String(raw.GPSLongitudeRef ?? '').toUpperCase().startsWith('W')) lng = -Math.abs(lng);
+  const la = toDecimal(raw.GPSLatitude);
+  const lo = toDecimal(raw.GPSLongitude);
+  let lat: number | null = null;
+  let lng: number | null = null;
+  if (la && lo) {
+    const latRef = refLetter(raw.GPSLatitudeRef) || la.hemi || '';
+    const lngRef = refLetter(raw.GPSLongitudeRef) || lo.hemi || '';
+    lat = latRef === 'S' ? -Math.abs(la.value) : latRef === 'N' ? Math.abs(la.value) : la.value;
+    lng = lngRef === 'W' ? -Math.abs(lo.value) : lngRef === 'E' ? Math.abs(lo.value) : lo.value;
+  } else if (typeof raw.latitude === 'number' && typeof raw.longitude === 'number') {
+    // exifr 가 직접 계산해 둔 값 (반구까지 반영됨)
+    lat = raw.latitude;
+    lng = raw.longitude;
+  }
+  if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   if (lat === 0 && lng === 0) return null; // 위치를 못 잡은 기기가 남기는 값
-  let alt = toDecimal(raw.GPSAltitude);
+  let alt = toDecimal(raw.GPSAltitude)?.value ?? null;
   if (alt !== null && (raw.GPSAltitudeRef === 1 || raw.GPSAltitudeRef === '1')) alt = -alt;
   const round = (n: number) => Math.round(n * 1e7) / 1e7;
   return { lat: round(lat), lng: round(lng), alt: alt === null ? null : Math.round(alt * 10) / 10 };
