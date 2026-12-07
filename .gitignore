@@ -3,3 +3,4 @@ node_modules/
 *.log
 dist/preview.html
 /tmp/
+field-archive.zip
