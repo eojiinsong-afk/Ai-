@@ -16,7 +16,7 @@ const SHOT_TYPES = ['작품', '작품캡션', '전시서문·월텍스트', '기
  * 오른쪽 고정 FIELD DOSSIER (시안 그대로) — 고른 사진 크게 보기 + 조사서 표 + 태그 바로 고치기.
  * 시안에 없던 실제 기능(제목·설명·사진 속 글자 고치기, 작품-캡션 짝, 다시 분석, 지우기)은 같은 결로 아래에 이어 붙였다.
  */
-export function Dossier({ photoId, index, recordNo }: { photoId: string | null; index: number; recordNo: string | null }) {
+export function Dossier({ photoId, index, recordNo, hideVisual = false }: { photoId: string | null; index: number; recordNo: string | null; hideVisual?: boolean }) {
   const { data } = useQuery({ queryKey: ['photo', photoId], queryFn: () => api.photo(photoId!), enabled: !!photoId });
   if (!photoId || !data)
     return (
@@ -30,27 +30,29 @@ export function Dossier({ photoId, index, recordNo }: { photoId: string | null; 
           </div>
           <span className="eyebrow">PROJECT / {recordNo ?? '···'}</span>
         </div>
-        <div className="dossier-visual empty">
-          <div className="viewfinder" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
+        {!hideVisual && (
+          <div className="dossier-visual empty">
+            <div className="viewfinder" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+            <div className="dossier-cross" aria-hidden="true">
+              <b />
+            </div>
           </div>
-          <div className="dossier-cross" aria-hidden="true">
-            <b />
-          </div>
-        </div>
+        )}
         <div className="dossier-foot">
           <span>AI VISION / LOCAL</span>
           <span>SELECT A PHOTO</span>
         </div>
       </aside>
     );
-  return <DossierBody key={photoId} data={data} index={index} recordNo={recordNo} />;
+  return <DossierBody key={photoId} data={data} index={index} recordNo={recordNo} hideVisual={hideVisual} />;
 }
 
-function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: number; recordNo: string | null }) {
+function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail; index: number; recordNo: string | null; hideVisual: boolean }) {
   const qc = useQueryClient();
   const { photo, book } = data;
   const id = photo.id;
@@ -191,23 +193,25 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
         <span className="eyebrow">{book?.callNumber ?? `문헌철 / ${recordNo ?? '···'}`}</span>
       </div>
 
+      {!hideVisual && (
       <div className={`dossier-visual reader-screen${st === 'processing' ? ' scanning' : ''}`}>
-        <img src={fileUrl(photo.objectKey)} alt={photo.title || photo.filename} />
-        <div className="viewfinder" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
+          <img src={fileUrl(photo.objectKey)} alt={photo.title || photo.filename} />
+          <div className="viewfinder" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="dossier-cross" aria-hidden="true">
+            <b />
+          </div>
+          {st === 'processing' && <span className="scan-overlay" />}
+          <span className="dossier-image-label">
+            FRAME {pad(index)} / {extOf(photo.filename) || 'RAW'}
+          </span>
+          <span className="dossier-coord">{gps ? toDms(gps) : '— / COORDINATE NOT SET'}</span>
         </div>
-        <div className="dossier-cross" aria-hidden="true">
-          <b />
-        </div>
-        {st === 'processing' && <span className="scan-overlay" />}
-        <span className="dossier-image-label">
-          FRAME {pad(index)} / {extOf(photo.filename) || 'RAW'}
-        </span>
-        <span className="dossier-coord">{gps ? toDms(gps) : '— / COORDINATE NOT SET'}</span>
-      </div>
+      )}
 
       {fail && (
         <div className="dossier-alert">
@@ -228,7 +232,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
         />
       </div>
 
-      {book?.dossier?.abstract.length ? (
+      {!hideVisual && book?.dossier?.abstract.length ? (
         <section className="reader-abstract" aria-label="3줄 초록">
           <span className="reader-kicker">
             {book.callNumber ?? '540.미분류'} · 3줄 초록
@@ -284,7 +288,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
       </div>
 
       <div className="dossier-foot">
-        <span>AI VISION / {state?.ai.model?.toUpperCase() ?? 'LOCAL'}</span>
+        <span>ENGINE / {state?.ai.model ?? 'LOCAL'}</span>
         <span className="foot-actions">
           <span>{trackStatus(photo)}</span>
           <TrayButton photo={photo} />
@@ -505,6 +509,23 @@ function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: Ph
     }
   };
   const tags = photo.detailTags ?? [];
+  const qc = useQueryClient();
+  const { data: training } = useQuery({ queryKey: ['training'], queryFn: api.training, staleTime: 30_000 });
+  const pinned = training?.fewshot.some((f) => f.photoId === photo.id) ?? false;
+  const [pinning, setPinning] = useState(false);
+  const pin = async () => {
+    if (!pinned && !photo.plateCaption.trim() && !tags.length) return useUi.getState().toast('캡션이나 디테일 칩을 먼저 고쳐 주세요 — 고친 내용이 AI 예시가 됩니다', 'error');
+    setPinning(true);
+    try {
+      await api.setFewshot(photo.id, !pinned);
+      void qc.invalidateQueries({ queryKey: ['training'] });
+      useUi.getState().toast(pinned ? '퓨샷 예시에서 뺐습니다' : '퓨샷 예시로 고정 — 다음 Gemini 분석부터 이 도판(사진+캡션+키워드)을 본보기로 함께 보냅니다');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setPinning(false);
+    }
+  };
   const suggestions = (book?.dossier?.details ?? []).filter((t) => !tags.includes(t));
   const add = (t: string) => {
     const w = t.trim();
@@ -516,6 +537,9 @@ function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: Ph
         <span>도판 {pad(index, 2)} · 캡션</span>
         <span>{photo.plateEdited ? '교정됨' : photo.plateCaption ? 'AI 매칭' : '—'}</span>
       </div>
+      <button type="button" className={`fewshot-btn${pinned ? ' on' : ''}`} aria-pressed={pinned} onClick={() => void pin()} disabled={pinning} title="손으로 고친 캡션·키워드를 AI 훈련의 퓨샷 예시로 고정 — 모든 Gemini 요청에 함께 들어갑니다">
+        {pinned ? '■ 퓨샷 예시 고정됨' : '□ 퓨샷 예시로 고정'}
+      </button>
       <TextField
         key={`c${photo.updatedAt}`}
         value={photo.plateCaption}

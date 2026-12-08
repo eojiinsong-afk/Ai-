@@ -3,12 +3,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { DropGroup } from './folder-drop';
 import { isSideFile, isUploadCandidate } from './folder-drop';
-import { ymOf } from './format';
 import { go } from './router';
 import { showError, useUi } from './store';
-import { useTableSelection } from './table-store';
-import { earliestCapture, enqueueUploads, useUploads } from './uploads';
-import { AUDIO_EXT } from './api';
+import { useIntake } from './intake-store';
+import { enqueueUploads, useUploads } from './uploads';
 import { useCatalog } from './catalog-store';
 
 /** 이 문헌철의 사진 올리기가 모두 끝나면 한 번 부른다 */
@@ -22,22 +20,26 @@ function afterUploads(bookId: string, fn: () => void) {
   });
 }
 
+/** 사진 올리기가 끝나면 통합 분석(청구기호·서지)을 시작한다 */
+export function analyzeAfterUploads(bookId: string) {
+  afterUploads(bookId, () => {
+    useCatalog.getState().setRunning(bookId, true);
+    api.startDossier(bookId).catch(showError);
+  });
+}
+
 /**
- * 함께 놓은 음성·글 메모를 문헌철에 붙이고, 사진 올리기가 끝나면 통합 분석(청구기호·서지)을 시작한다.
- * 메모·음성이 없으면 아무것도 하지 않는다 (사진만 놓았을 때는 예전처럼 사진 분석만).
+ * 함께 놓은 글 메모(.txt · .md)를 문헌철에 붙이고, 사진 올리기가 끝나면 통합 분석(청구기호·서지)을 시작한다.
+ * 메모가 없으면 아무것도 하지 않는다 (사진만 놓았을 때는 예전처럼 사진 분석만).
  */
 export async function attachSide(bookId: string, side: File[] | undefined) {
   if (!side?.length) return;
   const ui = useUi.getState();
-  const audio = side.find((f) => AUDIO_EXT.test(f.name));
-  const memos = side.filter((f) => !AUDIO_EXT.test(f.name));
+  const memos = side;
   try {
-    if (audio) await api.uploadAudio(bookId, audio);
-    if (memos.length) {
-      const text = (await Promise.all(memos.map((f) => f.text()))).join('\n').trim();
-      if (text) await api.setMemo(bookId, text);
-    }
-    ui.toast(`${[audio ? `음성 메모 '${audio.name}'` : '', memos.length ? `글 메모 ${memos.length}개` : ''].filter(Boolean).join(' · ')} 접수 — 사진이 다 올라가면 통합 분석을 시작합니다`);
+    const text = (await Promise.all(memos.map((f) => f.text()))).join('\n').trim();
+    if (text) await api.setMemo(bookId, text);
+    ui.toast(`글 메모 ${memos.length}개 접수 — 사진이 다 올라가면 통합 분석을 시작합니다`);
   } catch (err) {
     showError(err);
     return;
@@ -72,33 +74,23 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
     }
   }
   void qc.invalidateQueries({ queryKey: ['books'] });
+  // 폴더 없이 놓은 사진·메모는 접수 화면으로 (제목·녹음·좌표를 더해 한 번에 접수)
   if (loose && (loose.files.length || loose.side?.length)) {
-    const d = await earliestCapture(loose.files);
-    ui.setLoose({ files: loose.files, side: loose.side, skipped: loose.skipped, suggestion: `${ymOf(d ?? new Date())} 답사` });
+    const n = useIntake.getState().add(loose.files);
+    if (loose.side?.length) {
+      const texts = await Promise.all(loose.side.map((f) => f.text()));
+      useIntake.getState().setMemo((m) => [m, ...texts].filter((x) => x.trim()).join('\n\n'));
+    }
+    ui.toast(`접수 화면에 도판 ${n}장${loose.side?.length ? ` · 메모 ${loose.side.length}개` : ''}를 올려 두었습니다${skippedNote(loose.skipped)}`);
+    go({ name: 'intake' });
+    return;
   } else if (loose?.skipped) {
     ui.toast(`올릴 사진이 없습니다${skippedNote(loose.skipped)}`, 'error');
   }
-  // 테이블로 돌아가 방금 놓은 프로젝트를 옆 패널에 띄운다 (사진 더미가 쏟아지고 스캔이 시작되는 모습)
-  if (lastBookId) {
-    useTableSelection.getState().select(lastBookId);
-    go({ name: 'library' });
-  }
+  // 방금 만든 문헌철을 연다 (사진이 올라가고 분석이 시작되는 모습)
+  if (lastBookId) go({ name: 'book', id: lastBookId });
 }
 
-/** 서재에서 물어본 이름으로 책을 만들고 올리기 */
-export async function createBookForLoose(qc: QueryClient, name: string) {
-  const ui = useUi.getState();
-  const loose = ui.loose;
-  if (!loose) return;
-  const { book, created } = await api.createBook({ folderName: name });
-  enqueueUploads(book.id, loose.files);
-  ui.setLoose(null);
-  ui.toast(`${created ? '새 문헌철' : '이미 있는 문헌철'} '${book.title}'에 도판 ${loose.files.length}장을 접수합니다${skippedNote(loose.skipped)}`);
-  void attachSide(book.id, loose.side);
-  void qc.invalidateQueries({ queryKey: ['books'] });
-  useTableSelection.getState().select(book.id);
-  go({ name: 'library' });
-}
 
 /** 책 안에 놓았을 때: 폴더 구분 없이 모두 이 책에 (묻지 않음) */
 export function dropOnBook(bookId: string, groups: DropGroup<File>[]) {

@@ -10,6 +10,8 @@ export type LiveEvent =
   | { type: 'photo-updated'; photo: Photo }
   | { type: 'photo-deleted'; photoId: string; bookId: string }
   | { type: 'books-changed' }
+  /** 12단계: AI 훈련 패널이 바뀜 */
+  | { type: 'training-changed' }
   /** 9단계: 통합 문헌 분석이 끝남/실패 */
   | { type: 'dossier'; bookId: string; status: 'done' | 'failed'; callNumber?: string; error?: string }
   /** 9단계: 서고 색인에 없던 분류가 처음 생김 */

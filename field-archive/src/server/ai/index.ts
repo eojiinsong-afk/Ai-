@@ -19,11 +19,25 @@ export function createProvider(config: AppConfig, overrides: { model?: string; o
   });
 }
 
-/** 설정(.env)에 맞는 분석 옵션 — 시험 명령과 분석 대기열이 같이 쓴다 */
+/** 지금 쓰는 분석 엔진 (화면 배지·시작 로그·/api/config 용) */
+export interface EngineInfo {
+  provider: 'gemini' | 'ollama';
+  model: string;
+  /** 'ENGINE: GEMINI · gemini-3.5-flash-lite' */
+  label: string;
+}
+export function engineInfo(config: AppConfig): EngineInfo {
+  const gemini = !!config.gemini?.apiKey;
+  const model = gemini ? config.gemini.model : config.ai.model;
+  return { provider: gemini ? 'gemini' : 'ollama', model, label: `ENGINE: ${gemini ? 'GEMINI' : 'OLLAMA'} · ${model}` };
+}
+
+/** 설정(.env)에 맞는 분석 옵션 — 시험 명령과 분석 대기열이 같이 쓴다. Gemini 면 사진을 긴 변 1280px 까지 보낸다 */
 export function analyzeOptionsFrom(config: AppConfig): AnalyzeOptions {
+  const gemini = !!config.gemini?.apiKey;
   return {
-    analyzeMaxPx: config.image.analyzeMaxPx,
-    analyzeMaxPxText: config.image.analyzeMaxPxText,
+    analyzeMaxPx: gemini ? config.gemini.maxPx : config.image.analyzeMaxPx,
+    analyzeMaxPxText: gemini ? Math.max(config.gemini.maxPx, config.image.analyzeMaxPxText) : config.image.analyzeMaxPxText,
     numPredict: config.ai.numPredict,
     repetitionGuard: config.ai.repetitionGuard,
     repeatPenalty: config.ai.repeatPenalty,

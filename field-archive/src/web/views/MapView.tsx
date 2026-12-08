@@ -1,99 +1,111 @@
-import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, type BookSummary } from '../lib/api';
-import { type DomainFilter as CrateDomain, filterProjects as filterRecords, readPref, safeStorage } from '../lib/prefs';
-import { type LatLng, latDms, project } from '../lib/geo';
-import { KakaoLoadError, type KakaoMaps, type KMap, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { GeoInput } from '../components/GeoInput';
+import { api, type BookPlace, type BookSummary } from '../lib/api';
+import { type LatLng } from '../lib/geo';
+import { KakaoLoadError, type KakaoMaps, type KMap, type KMarker, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
 import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
-import { summarizeGpsNotes } from '../../server/images/gps-note';
-import { boundsOf, clusterPoints, needsGeocode, type PinCluster, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
-import { useBookFilenames, useBookGpsNotes, useBooks, useRecordNumbers, useRecordPlaces } from '../lib/queries';
+import { boundsOf, needsGeocode, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
+import { useBookFilenames, useBooks } from '../lib/queries';
 import { estimatedPlace, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFromAddress } from '../lib/place-name';
-import { domainWord, kindLabel, pad, sortRecords } from '../lib/records';
+import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
-import { useUi } from '../lib/store';
-import { useTray } from '../lib/tray-store';
+import { showError, useUi } from '../lib/store';
 
-const DOMAIN_KEY = 'far.map.domain';
-const DOMAINS: ReadonlyArray<[CrateDomain, string]> = [
-  ['all', 'ALL'],
-  ['arch', 'ARCH'],
-  ['exh', 'EXH'],
-];
-/** 화면에서 이만큼(px) 가까운 핀은 숫자 배지 하나로 묶는다 (배지+테두리 폭보다 넓게 — 배지끼리 겹치지 않게) */
-const CLUSTER_PX = 56;
-/** 오른쪽 위 조사표가 차지하는 폭 — 핀이 그 밑에 숨지 않게 */
-const CARD_SPACE = 280;
+/** 지도에 찍을 자리 하나 (서버 /api/places 를 화면용으로) */
+type Place = { center: LatLng; count: number; firstPhotoId?: string | null; source: BookPlace['source']; estimated?: { place: string; query: string } };
+type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'fail'; code: KakaoLoadFail };
 
-/** estimated: 사진 GPS 가 아니라 프로젝트·파일 이름으로 카카오에서 찾은 추정 위치 */
-type Place = { center: LatLng; count: number; firstPhotoId?: string; estimated?: { place: string; query: string } };
-type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'schematic'; why: 'nokey' | 'offline'; code: KakaoLoadFail };
-/** 핀 하나 = 레코드 하나의 화면 위치 (px) */
-type Pos = Map<string, { x: number; y: number }>;
+const SOURCE_TEXT: Record<BookPlace['source'], string> = { manual: '직접 입력', exif: '사진 GPS', name: '이름 추정' };
+
+/** 흑백 표식 (SVG): 흰 바탕 + 검은 테두리 네모, 고른 것은 검은 네모 */
+const markerSvg = (on: boolean) =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+    on
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="30" viewBox="0 0 22 30"><rect x="1" y="1" width="20" height="20" fill="#000000"/><rect x="7" y="7" width="8" height="8" fill="#FFFFFF"/><rect x="10" y="21" width="2" height="9" fill="#000000"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="26" viewBox="0 0 18 26"><rect x="1" y="1" width="16" height="16" fill="#FFFFFF" stroke="#111111" stroke-width="2"/><rect x="8" y="17" width="2" height="9" fill="#111111"/></svg>`,
+  )}`;
+
+/** 지도 주소의 ?pick=<문헌철 id> — 열람 화면의 [지도에서 찍기] 로 들어왔을 때 */
+const pickFromHash = () => {
+  const m = /[?&]pick=([^&]+)/.exec(window.location.hash);
+  return m ? decodeURIComponent(m[1]!) : null;
+};
 
 /**
- * 03 MAP — 카카오 JavaScript 키가 있으면 어두운 카카오 지도 위에, 없거나 못 불러오면 시안의 도식 지도판 위에
- * 레코드(답사 폴더)마다 사진 GPS 의 가운데를 핀으로 찍는다. 가까운 핀은 숫자 배지로 묶인다.
+ * 확인 · 소재지 — 서버가 계산한 좌표(직접 입력 → 사진 GPS 전부의 가운데 → 이름 추정)를 카카오 지도 Marker 로 찍고 setBounds 로 맞춘다.
+ * [지도에서 찍기] 를 켜고 지도를 누르면 그 자리가 고른 문헌철의 좌표로 저장된다.
+ * 키가 없거나 도메인이 등록되지 않았으면 이유를 그대로 보여 주고, 좌표는 오른쪽에서 숫자로 넣을 수 있다.
  */
 export function MapView() {
+  const qc = useQueryClient();
   const { data } = useBooks();
-  const numbers = useRecordNumbers();
-  const gpsPlaces = useRecordPlaces();
+  const placesQ = useQuery({ queryKey: ['places'], queryFn: api.places });
   const filenames = useBookFilenames();
-  const gpsNotes = useBookGpsNotes();
+  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 });
   const [lookups, setLookups] = useState<Record<string, LookupOutcome>>({});
   const [diagOpen, setDiagOpen] = useState(false);
-  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: Infinity });
-  const [domain, setDomainState] = useState<CrateDomain>(() => readPref(DOMAIN_KEY, ['all', 'arch', 'exh'], 'all'));
-  const setDomain = (d: CrateDomain) => {
-    try {
-      safeStorage()?.setItem(DOMAIN_KEY, d);
-    } catch {
-      /* 이번 화면에서만 */
-    }
-    setDomainState(d);
-  };
 
   const all = useMemo(() => sortRecords(data?.books ?? [], true), [data]);
-  // 사진 GPS 가 늘 먼저. GPS 가 없는 레코드만 이름으로 찾은 추정 위치(≈)를 쓴다.
-  const places = useMemo(() => {
-    const m = new Map<string, Place>(gpsPlaces);
-    for (const b of all) {
-      if (m.has(b.id)) continue;
-      const e = estimatedPlace(b.locationAddress);
-      if (e) m.set(b.id, { center: { lat: e.lat, lng: e.lng }, count: 0, estimated: { place: e.place, query: e.query } });
-    }
-    return m;
-  }, [gpsPlaces, all]);
-  const books = useMemo(() => filterRecords(all, domain), [all, domain]);
-  const located = books.filter((b) => places.has(b.id));
-  const noGps = books.filter((b) => !places.has(b.id));
   const byId = useMemo(() => new Map(all.map((b) => [b.id, b])), [all]);
+  const places = useMemo(() => {
+    const m = new Map<string, Place>();
+    for (const p of placesQ.data?.places ?? [])
+      m.set(p.bookId, {
+        center: { lat: p.lat, lng: p.lng },
+        count: p.count,
+        firstPhotoId: p.firstPhotoId,
+        source: p.source,
+        estimated: p.source === 'name' ? { place: p.place ?? '', query: p.query ?? '' } : undefined,
+      });
+    return m;
+  }, [placesQ.data]);
+  // 이름 검색은 직접 입력·사진 GPS 가 없는 문헌철만
+  const sure = useMemo(() => new Map([...places].filter(([, p]) => p.source !== 'name')), [places]);
+  const located = all.filter((b) => places.has(b.id));
+  const unlocated = all.filter((b) => !places.has(b.id));
 
-  const [selected, setSelected] = useState<string | null>(null);
-  const cur = selected && located.some((b) => b.id === selected) ? selected : (located[0]?.id ?? null);
+  const [selected, setSelected] = useState<string | null>(() => pickFromHash());
+  const [picking, setPicking] = useState<boolean>(() => pickFromHash() !== null);
+  const cur = selected && byId.has(selected) ? selected : (located[0]?.id ?? all[0]?.id ?? null);
 
-  // 카카오 지도: 키가 있으면 불러 보고, 안 되면 도식 지도판
-  const key = config.data?.kakaoJsKey ?? null;
+  const key = config.data?.kakaoJsKey || '';
   const [mode, setMode] = useState<Mode>({ kind: 'loading' });
   useEffect(() => {
     if (config.isPending) return;
     if (!key) {
-      kakaoLog('info', `카카오 키 없음 — 도식 지도판으로 표시 (${LOAD_FAIL_TEXT.no_key})`);
-      return setMode({ kind: 'schematic', why: 'nokey', code: 'no_key' });
+      kakaoLog('info', LOAD_FAIL_TEXT.no_key);
+      return setMode({ kind: 'fail', code: 'no_key' });
     }
     let alive = true;
     setMode({ kind: 'loading' });
     loadKakao(key)
       .then((maps) => alive && setMode({ kind: 'kakao', maps }))
-      .catch((err) => alive && setMode({ kind: 'schematic', why: 'offline', code: err instanceof KakaoLoadError ? err.code : 'script_error' }));
+      .catch((err) => alive && setMode({ kind: 'fail', code: err instanceof KakaoLoadError ? err.code : 'script_error' }));
     return () => {
       alive = false;
     };
   }, [key, config.isPending]);
 
-  useReverseGeocode(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces);
-  usePlaceLookup(mode.kind === 'kakao' ? mode.maps : null, all, gpsPlaces, filenames, (id, o) => setLookups((s) => ({ ...s, [id]: o })));
+  const maps = mode.kind === 'kakao' ? mode.maps : null;
+  useReverseGeocode(maps, all, places);
+  usePlaceLookup(maps, all, sure, filenames, (id, o) => {
+    setLookups((s) => ({ ...s, [id]: o }));
+    if (o.status === 'found') void qc.invalidateQueries({ queryKey: ['places'] });
+  });
+
+  const saveGeo = async (bookId: string, body: { lat: number; lng: number } | { clear: true }) => {
+    try {
+      const r = await api.setGeo(bookId, body);
+      qc.setQueryData(['places'], { places: r.places });
+      void qc.invalidateQueries({ queryKey: ['books'] });
+      void qc.invalidateQueries({ queryKey: ['book', bookId] });
+      const b = byId.get(bookId);
+      useUi.getState().toast('clear' in body ? `${b?.title ?? ''} — 직접 입력 좌표를 지웠습니다` : `${b?.callNumber ?? b?.title ?? ''} — 좌표 ${body.lat.toFixed(5)}, ${body.lng.toFixed(5)} 저장`);
+    } catch (err) {
+      showError(err);
+    }
+  };
 
   const open = (bookId: string) => {
     const place = places.get(bookId);
@@ -101,120 +113,110 @@ export function MapView() {
     go({ name: 'book', id: bookId });
   };
 
-  const center = cur ? places.get(cur)?.center : null;
-  const boardProps: BoardProps = {
-    located,
-    places,
-    numbers,
-    selected: cur,
-    onSelect: setSelected,
-    card: cur ? <SelectedCard book={byId.get(cur)!} no={numbers.get(cur) ?? '···'} place={places.get(cur)!} onOpen={() => open(cur)} /> : null,
-  };
+  const curBook = cur ? (byId.get(cur) ?? null) : null;
+  const curPlace = cur ? (places.get(cur) ?? null) : null;
 
   return (
-    <section className="screen screen-map" aria-label="MAP">
-      <div className="crate-toolbar map-toolbar">
-        <div className="left">
-          <span className="label">03 / FIELD POINTS</span>
-          <span className="count">{pad(located.length, 2)}</span>
-          <div className="filter-tabs" role="radiogroup" aria-label="Domain">
-            {DOMAINS.map(([d, label]) => (
-              <button key={d} type="button" role="radio" aria-checked={domain === d} className={`filter-tab${domain === d ? ' active' : ''}`} onClick={() => setDomain(d)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="right">
-          <span className="map-coord">{center ? latDms(center.lat) : 'NO SIGNAL'}</span>
-          <button type="button" className={`filter-tab diag-btn${diagOpen ? ' active' : ''}${mode.kind === 'schematic' && mode.why === 'offline' ? ' warn' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
+    <section className="screen map-screen" aria-label="소재지">
+      <div className="mono-toolbar">
+        <span>
+          소재지 {located.length} / {all.length}
+          {mode.kind === 'kakao' ? ' · KAKAO MAP' : mode.kind === 'loading' ? ' · 카카오 연결 중…' : ' · 카카오 지도 없음'}
+        </span>
+        <span className="tools">
+          <button type="button" className={`text-btn${picking ? ' solid' : ''}`} disabled={!cur || mode.kind !== 'kakao'} onClick={() => setPicking((v) => !v)} aria-pressed={picking}>
+            {picking ? '■ 지도에서 찍기 — 지도를 누르세요' : '□ 지도에서 찍기'}
+          </button>
+          <button type="button" className={`text-btn${diagOpen ? ' solid' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
             KAKAO DIAG
           </button>
-          <span className={`map-mode${mode.kind === 'kakao' ? ' live' : ''}`}>
-            <i />
-            {mode.kind === 'kakao' ? 'KAKAO MAP' : mode.kind === 'loading' ? 'CONNECTING…' : 'SCHEMATIC'}
-          </span>
-        </div>
+        </span>
       </div>
       {diagOpen && <KakaoDiag mode={mode} hasKey={!!key} keyHead={key ? `${key.slice(0, 4)}…${key.slice(-2)}` : null} lookups={lookups} onClose={() => setDiagOpen(false)} />}
-      <div className="screen-body map-layout">
-        {mode.kind === 'kakao' ? (
-          <KakaoBoard maps={mode.maps} {...boardProps} />
-        ) : (
-          <SchematicBoard {...boardProps} status={mode.kind === 'loading' ? 'CONNECTING KAKAO MAP…' : mode.why === 'nokey' ? 'KAKAO KEY NOT SET' : 'KAKAO MAP OFFLINE'} />
-        )}
-        <aside className="map-ledger">
-          <div className="ledger-head">
-            <div className="eyebrow">LOCATION DOSSIER / {pad(books.length)}</div>
-            <h2>FIELD POINTS</h2>
-            <p>
-              현장에서 수집된 공간 기록의 위치 인덱스입니다.
-              <br />
-              SELECT A COORDINATE TO INSPECT THE PROJECT.
-            </p>
-          </div>
-          <div className="ledger-list">
-            {located.map((b) => {
-              const place = places.get(b.id)!;
-              return (
-                <div key={b.id} className={`ledger-item${cur === b.id ? ' active' : ''}`}>
-                  <button type="button" className="ledger-select" onClick={() => setSelected(b.id)} aria-pressed={cur === b.id}>
-                    <span className="ledger-no">{(numbers.get(b.id) ?? '').slice(1)}</span>
-                    <span>
-                      <span className="ledger-name">{b.title}</span>
-                      <span className="ledger-meta">
-                        {place.estimated && <em className="ledger-est">≈ NAME MATCH</em>}
-                        {regionOf(b.locationAddress) ?? `${place.center.lat.toFixed(4)}, ${place.center.lng.toFixed(4)}`} / {kindLabel(b.category)}
+      <div className="map-layout2">
+        <div className="map-stage">
+          {mode.kind === 'kakao' ? (
+            <KakaoBoard
+              maps={mode.maps}
+              located={located}
+              places={places}
+              selected={cur}
+              onSelect={setSelected}
+              picking={picking && !!cur}
+              onPick={(ll) => {
+                if (!cur) return;
+                setPicking(false);
+                void saveGeo(cur, ll);
+              }}
+            />
+          ) : (
+            <PlotBoard located={located} places={places} selected={cur} onSelect={setSelected}>
+              <div className="map-message">
+                {mode.kind === 'loading' ? (
+                  <b>카카오 지도를 불러오는 중…</b>
+                ) : (
+                  <>
+                    <b>{mode.code === 'no_key' ? '카카오 JavaScript 키가 없습니다' : '카카오 지도를 불러오지 못했습니다'}</b>
+                    <span>{LOAD_FAIL_TEXT[mode.code]}</span>
+                    {mode.code !== 'no_key' && (
+                      <span>
+                        지금 주소 <code>{window.location.origin}</code> 를 카카오 개발자 콘솔 → 플랫폼 → Web 사이트 도메인에 등록했는지 확인해 주세요.
                       </span>
-                    </span>
+                    )}
+                    <span>좌표는 오른쪽에서 숫자로 넣어도 아래 도식에 바로 찍힙니다.</span>
+                  </>
+                )}
+              </div>
+            </PlotBoard>
+          )}
+        </div>
+
+        <aside className="map-side">
+          {curBook && (
+            <div className="map-detail">
+              <div className="call">{curBook.callNumber ?? '540.미분류'}</div>
+              <h2>{curBook.title}</h2>
+              <dl>
+                <dt>좌표</dt>
+                <dd>{curPlace ? `${curPlace.center.lat.toFixed(6)}, ${curPlace.center.lng.toFixed(6)}` : '없음'}</dd>
+                <dt>출처</dt>
+                <dd>
+                  {curPlace
+                    ? curPlace.source === 'exif'
+                      ? `사진 GPS ${curPlace.count}장의 가운데`
+                      : curPlace.source === 'name'
+                        ? `이름 추정 — "${curPlace.estimated?.query}" → ${curPlace.estimated?.place}`
+                        : '직접 입력'
+                    : (lookups[curBook.id]?.message ?? '사진에 GPS 가 없습니다')}
+                </dd>
+                <dt>지역</dt>
+                <dd>{regionOf(curBook.locationAddress) ?? '—'}</dd>
+              </dl>
+              <GeoInput
+                value={curPlace?.source === 'manual' ? curPlace.center : null}
+                onSave={(ll) => saveGeo(curBook.id, ll)}
+                onClear={curPlace?.source === 'manual' ? () => saveGeo(curBook.id, { clear: true }) : undefined}
+              />
+              <button type="button" className="text-btn solid" onClick={() => open(curBook.id)}>
+                열람 →
+              </button>
+            </div>
+          )}
+          <ol className="map-list">
+            {[...located, ...unlocated].map((b) => {
+              const p = places.get(b.id);
+              return (
+                <li key={b.id} className={`${cur === b.id ? 'on' : ''}${p ? '' : ' none'}`}>
+                  <button type="button" onClick={() => setSelected(b.id)} aria-pressed={cur === b.id}>
+                    <span className="call">{b.callNumber ?? '540.미분류'}</span>
+                    <span className="title">{b.title}</span>
+                    <span className="src">{p ? SOURCE_TEXT[p.source] : '좌표 없음'}</span>
                   </button>
-                  <button type="button" className="ledger-arrow" onClick={() => open(b.id)} aria-label={`${b.title} 열기`}>
-                    ↗
-                  </button>
-                </div>
+                </li>
               );
             })}
-            {noGps.length > 0 && (
-              <div className="ledger-nogps" role="group" aria-label="NO GPS">
-                <div className="ledger-nogps-head">
-                  <span>NO GPS · LOCATION UNSET</span>
-                  <strong>{pad(noGps.length, 2)}</strong>
-                </div>
-                <p className="ledger-nogps-note">
-                  {mode.kind === 'kakao'
-                    ? '사진에 위치 정보가 없고, 프로젝트·파일 이름으로도 장소를 찾지 못했습니다.'
-                    : '사진에 위치 정보가 없습니다. 카카오 키를 넣으면 프로젝트·파일 이름으로 장소를 찾아 봅니다.'}
-                </p>
-                {noGps.map((b) => (
-                  <button key={b.id} type="button" className="ledger-item nogps" onClick={() => open(b.id)}>
-                    <span className="ledger-no">{(numbers.get(b.id) ?? '').slice(1)}</span>
-                    <span>
-                      <span className="ledger-name">{b.title}</span>
-                      <span className="ledger-meta">LOCATION NOT RECORDED / {kindLabel(b.category)}</span>
-                      <span className="ledger-why">
-                        <b>사진</b> {b.photoCount === 0 ? '사진 없음' : summarizeGpsNotes(gpsNotes.get(b.id) ?? [])}
-                      </span>
-                      <span className="ledger-why">
-                        <b>이름 검색</b>{' '}
-                        {mode.kind === 'kakao'
-                          ? (lookups[b.id]?.message ?? (placeQueries(b.title, filenames.get(b.id) ?? []).length ? '찾는 중…' : '프로젝트·파일 이름에서 장소 이름을 찾지 못함'))
-                          : mode.kind === 'loading'
-                            ? '카카오 연결 중…'
-                            : `안 함 — ${LOAD_FAIL_TEXT[mode.code]}`}
-                      </span>
-                    </span>
-                    <span className="ledger-arrow">↗</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {books.length === 0 && <div className="ledger-footer">NO PROJECTS</div>}
-          </div>
-          <div className="ledger-footer">
-            COORDINATE SYSTEM : WGS84
-            <br />
-            SOURCE : PHOTO EXIF GPS{mode.kind === 'kakao' ? ' · KAKAO REGION' : ''}{located.some((b) => places.get(b.id)?.estimated) ? ' · ≈ NAME MATCH' : ''} / {pad(located.length, 2)} OF {pad(books.length, 2)} PROJECTS
-          </div>
+            {all.length === 0 && <li className="muted">문헌철이 없습니다</li>}
+          </ol>
         </aside>
       </div>
     </section>
@@ -224,382 +226,162 @@ export function MapView() {
 interface BoardProps {
   located: BookSummary[];
   places: Map<string, Place>;
-  numbers: Map<string, string>;
   selected: string | null;
   onSelect: (id: string) => void;
-  card: ReactNode;
 }
 
-/** 지도 위 핀·숫자 배지·묶음 목록 — 카카오 지도와 도식 지도판이 함께 쓴다 */
-function PinLayer({
-  located,
-  pos,
-  numbers,
-  selected,
-  onSelect,
-  onCluster,
-  list,
-  closeList,
-  places,
-}: {
-  located: BookSummary[];
-  pos: Pos;
-  numbers: Map<string, string>;
-  selected: string | null;
-  onSelect: (id: string) => void;
-  onCluster: (c: PinCluster) => void;
-  list: PinCluster | null;
-  closeList: () => void;
-  places: Map<string, Place>;
-}) {
-  const byId = new Map(located.map((b) => [b.id, b]));
-  const clusters = clusterPoints(
-    located.flatMap((b) => {
-      const p = pos.get(b.id);
-      return p ? [{ id: b.id, ...p }] : [];
-    }),
-    CLUSTER_PX,
-  );
-  return (
-    <div className="pin-layer">
-      {clusters.map((c) => {
-        if (c.ids.length === 1) {
-          const b = byId.get(c.ids[0]!)!;
-          return (
-            <button key={b.id} className={`map-pin${selected === b.id ? ' active' : ''}${places.get(b.id)?.estimated ? ' estimated' : ''}`} style={{ left: c.x, top: c.y }} type="button" onClick={() => onSelect(b.id)} data-book={b.title}>
-              <span className="pin-core" />
-              <span className="pin-label">
-                {places.get(b.id)?.estimated ? '≈ ' : ''}
-                {numbers.get(b.id)} / {b.title}
-              </span>
-            </button>
-          );
-        }
-        const hot = selected !== null && c.ids.includes(selected);
-        return (
-          <button
-            key={c.ids.join()}
-            className={`map-cluster${hot ? ' active' : ''}`}
-            style={{ left: c.x, top: c.y }}
-            type="button"
-            onClick={() => onCluster(c)}
-            aria-label={`${c.ids.length}개 프로젝트 묶음`}
-            title={c.ids.map((id) => byId.get(id)?.title).join(' · ')}
-          >
-            <strong>{pad(c.ids.length, 2)}</strong>
-          </button>
-        );
-      })}
-      {list && (
-        <div className="cluster-list" style={{ left: list.x, top: list.y }} role="dialog" aria-label="이 자리의 프로젝트">
-          <div className="cluster-list-head">
-            <span>
-              {pad(list.ids.length, 2)} PROJECTS{' '}
-              {(() => {
-                const r = list.ids.map((id) => regionOf(byId.get(id)?.locationAddress)).find(Boolean);
-                return r ? `/ ${r}` : '';
-              })()}
-            </span>
-            <button type="button" onClick={closeList} aria-label="닫기">
-              ×
-            </button>
-          </div>
-          {list.ids.map((id) => {
-            const b = byId.get(id);
-            if (!b) return null;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={selected === id ? 'active' : ''}
-                onClick={() => {
-                  onSelect(id);
-                  closeList();
-                }}
-              >
-                <span className="ledger-no">{(numbers.get(id) ?? '').slice(1)}</span>
-                <span className="cluster-list-name">{b.title}</span>
-                <span className="cluster-list-meta">
-                  {b.visitYm ?? 'UNDATED'} · {kindLabel(b.category)} · {places.get(id)?.estimated ? '≈ NAME' : `${pad(places.get(id)?.count ?? 0, 2)} GPS`}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** 지금 고른 레코드 조사표 — 열기·트레이에 담기 */
-function SelectedCard({ book, no, place, onOpen }: { book: BookSummary; no: string; place: Place; onOpen: () => void }) {
-  const region = regionOf(book.locationAddress);
-  return (
-    <div className="map-card" aria-live="polite">
-      <div className="map-card-head">
-        <span className="eyebrow">SELECTED / PRJ-{no}</span>
-        <span className="map-card-count">{pad(book.photoCount, 2)} PHOTOS</span>
-      </div>
-      <h3>{book.title}</h3>
-      <div className="map-card-rows">
-        <span className="meta-key">DATE</span>
-        <span>{book.visitYm ?? 'UNDATED'}</span>
-        <span className="meta-key">DOMAIN</span>
-        <span>{domainWord(book.category)}</span>
-        <span className="meta-key">REGION</span>
-        <span>{region ?? '—'}</span>
-        <span className="meta-key">COORD</span>
-        <span>
-          {place.estimated ? '≈ ' : ''}
-          {place.center.lat.toFixed(4)}, {place.center.lng.toFixed(4)}
-        </span>
-        <span className="meta-key">SOURCE</span>
-        <span title={place.estimated ? `"${place.estimated.query}" → ${place.estimated.place}` : undefined}>
-          {place.estimated ? `이름 검색 · ${place.estimated.place || place.estimated.query}` : `사진 GPS · ${pad(place.count, 2)}장`}
-        </span>
-      </div>
-      <div className="map-card-actions">
-        <button type="button" className="action-btn primary" onClick={onOpen}>
-          <span className="mini-cross" />
-          OPEN ↗
-        </button>
-        <button type="button" className="action-btn tray-btn" onClick={() => void useTray.getState().addRecords([book.id])} disabled={book.photoCount === 0}>
-          + 담기
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** 판 크기를 재어 두기 (핀 위치 px 계산용) */
-function useSize(ref: React.RefObject<HTMLElement | null>) {
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
-  return size;
-}
-
-/** 키가 없을 때: 시안의 도식 지도판. 좌표 비례로 찍고, 묶음을 누르면 목록 */
-function SchematicBoard({ located, places, numbers, selected, onSelect, card, status }: BoardProps & { status: string }) {
-  const board = useRef<HTMLDivElement>(null);
-  const size = useSize(board);
-  const [list, setList] = useState<PinCluster | null>(null);
-  const xy = project(located.map((b) => places.get(b.id)!.center));
-  // 오른쪽 위 조사표 자리는 비워 두고 찍는다
-  const usable = size.w > 760 ? size.w - CARD_SPACE : size.w;
-  const pos: Pos = new Map(located.map((b, i) => [b.id, { x: (xy[i]!.x / 100) * usable, y: (xy[i]!.y / 100) * size.h }]));
-  const ids = located.map((b) => b.id).join();
-  useEffect(() => setList(null), [ids]);
-  const c = located.length ? places.get(located[0]!.id)!.center : null;
-
-  return (
-    <div ref={board} className="map-board schematic" aria-label="Schematic map of archive locations" data-mode="schematic">
-      <div className="map-topline">
-        <span>{c ? `SCHEMATIC / ${status} / ${c.lat.toFixed(2)}°N — ${c.lng.toFixed(2)}°E` : `SCHEMATIC / ${status}`}</span>
-        <strong>{located.length ? 'FIELD SIGNAL : ACTIVE' : 'FIELD SIGNAL : STANDBY'}</strong>
-      </div>
-      <svg className="map-svg" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true">
-        <path className="contour" d="M-30 115 C120 65 170 160 300 110 S500 54 610 120 S800 190 1030 90" />
-        <path className="contour" d="M-30 150 C120 100 170 195 300 145 S500 89 610 155 S800 225 1030 125" />
-        <path className="contour" d="M-30 505 C110 455 185 530 310 485 S510 430 650 490 S830 565 1030 470" />
-        <path className="contour" d="M-30 545 C110 495 185 570 310 525 S510 470 650 530 S830 605 1030 510" />
-        {located.length > 1 && <path d={`M${xy.map((p) => `${p.x * 10} ${p.y * 7}`).join(' L')}`} />}
-        <path className="route-secondary" d="M30 365 L180 330 L310 375 L450 185 L620 210 L850 520" />
-        <path className="route-secondary" d="M110 160 L230 490 L495 350 L690 470 L930 170" />
-        <path className="route-secondary" d="M360 520 L450 620 L690 470 L790 205 L960 400" />
-      </svg>
-      {size.w > 0 && <PinLayer located={located} pos={pos} numbers={numbers} selected={selected} onSelect={onSelect} onCluster={setList} list={list} closeList={() => setList(null)} places={places} />}
-      {located.length === 0 && (
-        <div className="map-empty">
-          <b>NO COORDINATES YET</b>
-          <span>위치 정보(GPS)가 담긴 사진이 들어오면 이 판 위에 점으로 찍힙니다.</span>
-          <span>{status}</span>
-        </div>
-      )}
-      {card}
-      <Legend />
-      <div className="map-scale">
-        <span>SCHEMATIC</span>
-        <i />
-        <span>NOT TO SCALE</span>
-      </div>
-    </div>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="map-legend">
-      <span className="legend-item">
-        <i className="legend-dot" />
-        ARCHIVE POINT
-      </span>
-      <span className="legend-item">
-        <i className="legend-dot red" />
-        SELECTED
-      </span>
-      <span className="legend-item">
-        <i className="legend-cluster">03</i>
-        GROUPED
-      </span>
-    </div>
-  );
-}
-
-/** 카카오 지도: 지도 그림은 어둡게 뒤집고, 핀은 그 위 따로 된 층에 그린다 (필터에 핀 색이 바래지 않게) */
-function KakaoBoard({ maps, located, places, numbers, selected, onSelect, card }: BoardProps & { maps: KakaoMaps }) {
+/**
+ * 카카오 지도 + 진짜 kakao.maps.Marker. 문헌철이 바뀌면 모든 표식을 다시 찍고 setBounds 로 한눈에.
+ * picking 이면 지도를 누른 자리를 onPick 으로 넘긴다.
+ */
+function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick }: BoardProps & { maps: KakaoMaps; picking: boolean; onPick: (ll: LatLng) => void }) {
   const canvas = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KMap | null>(null);
-  const [pos, setPos] = useState<Pos>(new Map());
-  const [level, setLevel] = useState(0);
-  const [list, setList] = useState<PinCluster | null>(null);
-  const locatedRef = useRef(located);
-  locatedRef.current = located;
-  const placesRef = useRef(places);
-  placesRef.current = places;
+  const markers = useRef(new Map<string, KMarker>());
+  const handlers = useRef({ onSelect, onPick, picking });
+  handlers.current = { onSelect, onPick, picking };
+  const imgs = useMemo(
+    () => ({
+      off: new maps.MarkerImage(markerSvg(false), new maps.Size(18, 26), { offset: new maps.Point(9, 26) }),
+      on: new maps.MarkerImage(markerSvg(true), new maps.Size(22, 30), { offset: new maps.Point(11, 30) }),
+    }),
+    [maps],
+  );
 
-  const reproject = () => {
+  const fit = () => {
     const map = mapRef.current;
-    if (!map) return;
-    const proj = map.getProjection();
-    const next: Pos = new Map();
-    for (const b of locatedRef.current) {
-      const c = placesRef.current.get(b.id)?.center;
-      if (!c) continue;
-      const p = proj.containerPointFromCoords(new maps.LatLng(c.lat, c.lng));
-      next.set(b.id, { x: p.x, y: p.y });
-    }
-    setPos(next);
-    setLevel(map.getLevel());
-  };
-
-  const fit = (ids: readonly string[], pad = 70) => {
-    const map = mapRef.current;
-    const pts = ids.flatMap((id) => {
-      const c = placesRef.current.get(id)?.center;
+    const pts = located.flatMap((b) => {
+      const c = places.get(b.id)?.center;
       return c ? [c] : [];
     });
-    const box = boundsOf(pts);
-    if (!map || !box) return;
+    if (!map || !pts.length) return;
     if (pts.length === 1 || sameSpot(pts)) {
       map.setLevel(4);
       map.panTo(new maps.LatLng(pts[0]!.lat, pts[0]!.lng));
       return;
     }
+    const box = boundsOf(pts)!;
     const b = new maps.LatLngBounds();
     b.extend(new maps.LatLng(box.sw.lat, box.sw.lng));
     b.extend(new maps.LatLng(box.ne.lat, box.ne.lng));
-    const wide = (canvas.current?.clientWidth ?? 0) > 760;
-    map.setBounds(b, pad, wide ? pad + CARD_SPACE : pad, pad, pad);
+    map.setBounds(b, 60, 60, 60, 60);
   };
 
-  // 지도 만들기 (한 번)
+  // 지도 (한 번)
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const first = locatedRef.current[0] && placesRef.current.get(locatedRef.current[0].id)?.center;
-    const map = new maps.Map(el, { center: new maps.LatLng(first?.lat ?? 37.5759, first?.lng ?? 126.9768), level: 6 });
+    const map = new maps.Map(el, { center: new maps.LatLng(37.5665, 126.978), level: 8 });
     mapRef.current = map;
-    let raf = 0;
-    const onMove = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(reproject);
+    const onClick = (e?: { latLng: { getLat(): number; getLng(): number } }) => {
+      if (!handlers.current.picking || !e) return;
+      handlers.current.onPick({ lat: e.latLng.getLat(), lng: e.latLng.getLng() });
     };
-    const onZoom = () => {
-      setList(null);
-      onMove();
-    };
-    maps.event.addListener(map, 'bounds_changed', onMove);
-    maps.event.addListener(map, 'zoom_changed', onZoom);
-    maps.event.addListener(map, 'idle', onMove);
-    const ro = new ResizeObserver(() => {
-      map.relayout();
-      onMove();
-    });
+    maps.event.addListener(map, 'click', onClick);
+    const ro = new ResizeObserver(() => map.relayout());
     ro.observe(el);
+    const ms = markers.current;
     return () => {
-      cancelAnimationFrame(raf);
       ro.disconnect();
-      maps.event.removeListener(map, 'bounds_changed', onMove);
-      maps.event.removeListener(map, 'zoom_changed', onZoom);
-      maps.event.removeListener(map, 'idle', onMove);
+      maps.event.removeListener(map, 'click', onClick);
+      for (const m of ms.values()) m.setMap(null);
+      ms.clear();
       mapRef.current = null;
     };
   }, [maps]);
 
-  // 분야를 바꾸면 보이는 핀에 맞춰 다시 맞춘다
-  const ids = located.map((b) => b.id).join();
+  // 표식 다시 찍기 + 맞추기
+  const sig = located.map((b) => `${b.id}@${places.get(b.id)?.center.lat},${places.get(b.id)?.center.lng}`).join('|');
   useEffect(() => {
-    setList(null);
-    fit(locatedRef.current.map((b) => b.id));
-    reproject();
-  }, [ids]);
-
-  // 장부에서 고르면 그 자리로
-  const firstSelect = useRef(true);
-  useEffect(() => {
-    if (firstSelect.current) {
-      firstSelect.current = false;
-      return;
-    }
-    const c = selected ? placesRef.current.get(selected)?.center : null;
-    if (c && mapRef.current) mapRef.current.panTo(new maps.LatLng(c.lat, c.lng));
-  }, [selected]);
-
-  const onCluster = (c: PinCluster) => {
     const map = mapRef.current;
     if (!map) return;
-    const pts = c.ids.flatMap((id) => {
-      const p = placesRef.current.get(id)?.center;
-      return p ? [p] : [];
-    });
-    // 더 확대해도 안 갈라지는 자리(거의 같은 곳·이미 가까이)는 목록으로
-    if (map.getLevel() <= 2 || sameSpot(pts)) setList(c);
-    else fit(c.ids, 90);
-  };
+    const ms = markers.current;
+    for (const m of ms.values()) m.setMap(null);
+    ms.clear();
+    for (const b of located) {
+      const c = places.get(b.id)?.center;
+      if (!c) continue;
+      const marker = new maps.Marker({ position: new maps.LatLng(c.lat, c.lng), map, image: imgs.off, title: `${b.callNumber ?? ''} ${b.title}`.trim(), clickable: true });
+      maps.event.addListener(marker, 'click', () => handlers.current.onSelect(b.id));
+      ms.set(b.id, marker);
+    }
+    kakaoLog('info', `표식 ${ms.size}개를 찍었습니다`);
+    fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, maps, imgs]);
+
+  // 고른 표식은 검게, 그 자리로
+  useEffect(() => {
+    for (const [id, m] of markers.current) {
+      m.setImage(id === selected ? imgs.on : imgs.off);
+      m.setZIndex(id === selected ? 10 : 1);
+    }
+    const c = selected ? places.get(selected)?.center : null;
+    if (c && mapRef.current) mapRef.current.panTo(new maps.LatLng(c.lat, c.lng));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, sig]);
+
+  useEffect(() => mapRef.current?.setCursor?.(picking ? 'crosshair' : ''), [picking]);
 
   const zoom = (d: number) => mapRef.current?.setLevel(Math.min(14, Math.max(1, mapRef.current.getLevel() + d)), { animate: true });
-  const cen = mapRef.current?.getCenter();
-
   return (
-    <div className="map-board kakao" aria-label="Kakao map of archive locations" data-mode="kakao">
+    <div className={`map-board2${picking ? ' picking' : ''}`}>
       <div ref={canvas} className="kakao-canvas" />
-      <div className="kakao-tint" aria-hidden="true" />
-      <div className="map-topline">
-        <span>
-          KAKAO MAP / LEVEL {pad(level, 2)}
-          {cen ? ` / ${cen.getLat().toFixed(4)}°N — ${cen.getLng().toFixed(4)}°E` : ''}
-        </span>
-        <strong>{located.length ? 'FIELD SIGNAL : ACTIVE' : 'FIELD SIGNAL : STANDBY'}</strong>
-      </div>
-      <PinLayer located={located} pos={pos} numbers={numbers} selected={selected} onSelect={onSelect} onCluster={onCluster} list={list} closeList={() => setList(null)} places={places} />
-      <div className="map-zoom" role="group" aria-label="Zoom">
+      <div className="map-zoom2" role="group" aria-label="확대·축소">
         <button type="button" onClick={() => zoom(-1)} aria-label="확대">
           +
         </button>
         <button type="button" onClick={() => zoom(1)} aria-label="축소">
           −
         </button>
-        <button type="button" onClick={() => fit(located.map((b) => b.id))} aria-label="모두 보기">
-          FIT
+        <button type="button" onClick={fit} aria-label="모두 보기">
+          전체
         </button>
       </div>
-      {located.length === 0 && (
-        <div className="map-empty">
-          <b>NO COORDINATES YET</b>
-          <span>위치 정보(GPS)가 담긴 사진이 들어오면 지도 위에 점으로 찍힙니다.</span>
-          <span>KAKAO MAP</span>
-        </div>
-      )}
-      {card}
-      <Legend />
+      {picking && <div className="map-hint">지도를 누르면 그 자리가 좌표로 저장됩니다</div>}
+      {located.length === 0 && <div className="map-hint">아직 좌표가 있는 문헌철이 없습니다 — 오른쪽에서 직접 넣거나 [지도에서 찍기]</div>}
+    </div>
+  );
+}
+
+/** 카카오 지도가 없을 때: 좌표만으로 그린 흑백 도식 (점 = 문헌철) */
+function PlotBoard({ located, places, selected, onSelect, children }: BoardProps & { children: ReactNode }) {
+  const pts = located.flatMap((b) => {
+    const c = places.get(b.id)?.center;
+    return c ? [{ id: b.id, c, label: b.callNumber ?? b.title }] : [];
+  });
+  const box = boundsOf(pts.map((p) => p.c));
+  const W = 1000;
+  const H = 640;
+  const padF = 0.12;
+  const span = box ? { lat: Math.max(box.ne.lat - box.sw.lat, 0.01), lng: Math.max(box.ne.lng - box.sw.lng, 0.01) } : null;
+  const xy = (c: LatLng) =>
+    box && span
+      ? { x: W * padF + ((c.lng - box.sw.lng) / span.lng) * W * (1 - 2 * padF), y: H * (1 - padF) - ((c.lat - box.sw.lat) / span.lat) * H * (1 - 2 * padF) }
+      : { x: W / 2, y: H / 2 };
+  return (
+    <div className="map-board2 plot">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" aria-label="좌표 도식">
+        {[1, 2, 3, 4].map((i) => (
+          <line key={`v${i}`} x1={(W / 5) * i} y1={0} x2={(W / 5) * i} y2={H} stroke="#E0E0E0" strokeWidth="1" />
+        ))}
+        {[1, 2, 3].map((i) => (
+          <line key={`h${i}`} x1={0} y1={(H / 4) * i} x2={W} y2={(H / 4) * i} stroke="#E0E0E0" strokeWidth="1" />
+        ))}
+        {pts.map((p) => {
+          const { x, y } = xy(p.c);
+          const on = p.id === selected;
+          return (
+            <g key={p.id} transform={`translate(${x},${y})`} onClick={() => onSelect(p.id)} style={{ cursor: 'pointer' }}>
+              <rect x={on ? -8 : -6} y={on ? -8 : -6} width={on ? 16 : 12} height={on ? 16 : 12} fill={on ? '#000000' : '#FFFFFF'} stroke="#111111" strokeWidth="2" />
+              <text x={12} y={4} fontSize="13" fill="#111111" fontFamily="Futura, Jost, sans-serif">
+                {p.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      {children}
     </div>
   );
 }

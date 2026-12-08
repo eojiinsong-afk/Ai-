@@ -45,14 +45,55 @@ export function stripJsonFence(text: string): string {
 }
 
 export class GeminiClient {
+  /** 마지막 요청이 실패했다면 그 오류 문장 (성공하면 지운다) — 화면 엔진 배지에 그대로 보여 준다 */
+  lastError: { message: string; at: string } | null = null;
+
   constructor(private readonly o: GeminiOptions) {}
 
   get model() {
     return this.o.model;
   }
 
+  /** 키·모델 이름 확인 (모델 정보 한 번 읽기). 실패하면 Google 이 준 문장 그대로 */
+  async check(signal?: AbortSignal): Promise<{ ok: true; displayName: string | null } | { ok: false; message: string }> {
+    const url = `${this.o.baseUrl}/v1beta/models/${encodeURIComponent(this.o.model)}`;
+    try {
+      const res = await fetch(url, { headers: { 'x-goog-api-key': this.o.apiKey }, signal: signal ?? AbortSignal.timeout(15_000) });
+      const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+      if (res.ok) {
+        this.lastError = null;
+        return { ok: true, displayName: json?.displayName ?? null };
+      }
+      const msg = json?.error?.message ?? `HTTP ${res.status}`;
+      const message =
+        res.status === 404
+          ? `Gemini 모델 '${this.o.model}' 을 찾을 수 없습니다 (.env 의 GEMINI_MODEL 확인): ${msg}`
+          : res.status === 400 || res.status === 403
+            ? `Gemini 키가 올바르지 않습니다 (.env 의 GEMINI_API_KEY 확인): ${msg}`
+            : `Gemini 확인 실패 (HTTP ${res.status}): ${msg}`;
+      this.lastError = { message, at: new Date().toISOString() };
+      return { ok: false, message };
+    } catch (err) {
+      const message = `Gemini 에 연결하지 못했습니다 (인터넷 연결 확인): ${(err as Error).message}`;
+      this.lastError = { message, at: new Date().toISOString() };
+      return { ok: false, message };
+    }
+  }
+
+  /** generate 를 감싸 실패 문장을 기억한다 */
+  async generate(system: string, parts: GeminiPart[], opts: { signal?: AbortSignal; maxOutputTokens?: number } = {}) {
+    try {
+      const r = await this.generateRaw(system, parts, opts);
+      this.lastError = null;
+      return r;
+    } catch (err) {
+      if (!opts.signal?.aborted) this.lastError = { message: (err as Error).message, at: new Date().toISOString() };
+      throw err;
+    }
+  }
+
   /** 여러 조각(글·사진·음성)을 한 번에 보내 JSON 답을 받는다 */
-  async generate(system: string, parts: GeminiPart[], opts: { signal?: AbortSignal; maxOutputTokens?: number } = {}): Promise<{ text: string; ms: number; inTokens: number | null; outTokens: number | null }> {
+  private async generateRaw(system: string, parts: GeminiPart[], opts: { signal?: AbortSignal; maxOutputTokens?: number } = {}): Promise<{ text: string; ms: number; inTokens: number | null; outTokens: number | null }> {
     const url = `${this.o.baseUrl}/v1beta/models/${encodeURIComponent(this.o.model)}:generateContent`;
     const body = JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
@@ -89,7 +130,14 @@ export class GeminiClient {
       if (!res.ok) {
         const msg = json?.error?.message ?? `HTTP ${res.status}`;
         const keyBad = res.status === 400 && /api key/i.test(msg);
-        throw new AnalysisError('provider_error', keyBad || res.status === 403 ? `Gemini 키가 올바르지 않습니다 (.env 의 GEMINI_API_KEY 확인): ${msg}` : `Gemini 오류: ${msg}`);
+        throw new AnalysisError(
+          'provider_error',
+          keyBad || res.status === 403
+            ? `Gemini 키가 올바르지 않습니다 (.env 의 GEMINI_API_KEY 확인): ${msg}`
+            : res.status === 404
+              ? `Gemini 모델 '${this.o.model}' 을 찾을 수 없습니다 (.env 의 GEMINI_MODEL 확인): ${msg}`
+              : `Gemini 오류 (HTTP ${res.status}): ${msg}`,
+        );
       }
       const cand = json?.candidates?.[0];
       const text = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
@@ -119,10 +167,16 @@ export class GeminiProvider implements VisionProvider {
   }
 
   async status(): Promise<ProviderStatus> {
-    return { state: 'ready', message: `GEMINI · ${this.o.model}`, model: this.o.model, version: null, loaded: true, loadedUntil: null };
+    const e = this.client.lastError;
+    if (e) return { state: 'error', message: e.message, model: this.o.model, version: null, loaded: false, loadedUntil: null };
+    return { state: 'ready', message: `ENGINE: GEMINI · ${this.o.model}`, model: this.o.model, version: null, loaded: true, loadedUntil: null };
   }
 
+  /** 시작할 때 키·모델 이름을 한 번 확인한다 (틀리면 정확한 Google 오류 문장으로 실패) */
   async warmup(): Promise<number> {
-    return 0;
+    const t0 = Date.now();
+    const r = await this.client.check();
+    if (!r.ok) throw new Error(r.message);
+    return Date.now() - t0;
   }
 }

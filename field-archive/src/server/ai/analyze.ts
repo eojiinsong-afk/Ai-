@@ -36,6 +36,8 @@ export interface AnalyzeOptions {
   repetitionGuard?: boolean;
   /** 칸별 글자 수 상한 (기본: 켬) */
   fieldLimits?: boolean;
+  /** 지시문 뒤에 덧붙일 글 (AI 훈련 패널의 규칙·금지어·고정 예시) — 사진마다 새로 읽는다 */
+  extraSystem?: () => string;
   /** AI 가 쓰는 글을 실시간으로 받기 */
   onText?: (chunk: string, kind: 'answer' | 'thinking') => void;
   /** 다시 시도를 시작할 때 알림 */
@@ -78,6 +80,13 @@ export async function analyzePhoto(
   // 사진마다 단어 목록의 시작 자리를 바꾼다 (같은 사진은 늘 같은 순서)
   const seed = createHash('sha1').update(image).digest().readUInt32BE(0);
 
+  const extra = (() => {
+    try {
+      return opts.extraSystem?.().trim() ?? '';
+    } catch {
+      return '';
+    }
+  })();
   const requestFor = (short: boolean) => {
     const limits = useLimits ? fieldLimitsFor(bookDomain, short) : undefined;
     const prompt = buildPrompt(bookDomain, vocab, { ocrMax: limits?.ocr, short, seed });
@@ -87,7 +96,7 @@ export async function analyzePhoto(
     if (opts.repeatPenalty) settings.repeatPenalty = opts.repeatPenalty;
     if (short) settings.temperature = SHORT_RETRY_TEMPERATURE;
     return {
-      system: prompt.system,
+      system: extra ? `${prompt.system}\n\n${extra}` : prompt.system,
       user: prompt.user,
       imageBase64: prepared.base64,
       schema: buildSlotSchema(bookDomain, vocab, restrict, limits, seed),

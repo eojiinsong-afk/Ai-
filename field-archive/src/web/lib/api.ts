@@ -4,12 +4,24 @@ import type { Book, BookSummary } from '../../server/db/repo/books';
 import type { AnalysisStatus, Photo } from '../../server/db/repo/photos';
 import type { SearchResult } from '../../server/db/repo/search';
 import type { SnapshotInfo } from '../../server/demo/snapshot';
+import type { Training } from '../../server/archivist/training';
+import type { BookPlace } from '../../server/geo/places';
 import type { LiveEvent } from '../../server/events/bus';
 import type { IngestResult } from '../../server/ingest/ingest-photo';
 import type { QueueState } from '../../server/queue/worker';
 import type { Domain } from '../../server/vocab/vocabulary';
 
-export type { Book, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo };
+export type { Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo, Training };
+
+/** GET /api/config — 카카오 키 + 분석 엔진 */
+export interface AppConfigInfo {
+  kakaoJsKey: string;
+  aiProvider: 'gemini' | 'ollama';
+  aiModel: string;
+  aiReady: boolean;
+  aiMessage: string;
+  engineLabel: string;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -70,7 +82,7 @@ export const api = {
   warmup: () => call<{ ms: number }>('POST', '/api/ai/warmup'),
   retryFailed: (bookId?: string) => call<{ queued: number }>('POST', '/api/ai/retry-failed', { bookId }),
 
-  config: () => call<{ kakaoJsKey: string | null }>('GET', '/api/config'),
+  config: () => call<AppConfigInfo>('GET', '/api/config'),
   demo: () => call<{ snapshot: SnapshotInfo | null; beforeReset: SnapshotInfo | null; busy: 'reset' | 'save' | null }>('GET', '/api/demo'),
   demoReset: (undo = false) => call<{ restored: SnapshotInfo; backup: SnapshotInfo; stoppedAnalysis: string | null }>('POST', '/api/demo/reset', { undo }),
   books: () => call<{ books: BookSummary[] }>('GET', '/api/books'),
@@ -124,12 +136,11 @@ export const api = {
   removeAudio: (id: string) => call<{ book: Book }>('DELETE', `/api/books/${id}/audio`),
   startDossier: (id: string) => call<{ started: boolean }>('POST', `/api/books/${id}/dossier`, {}),
   editPlate: (id: string, patch: { caption?: string; details?: string[] }) => call<{ photo: Photo }>('PATCH', `/api/photos/${id}/plate`, patch),
-  airdropIntake: (memo?: string) =>
-    call<{ book: Book; added: number; audio: string | null; skipped: string[]; dir: string; minutes: number }>('POST', '/api/airdrop-intake', { memo }),
-  /** 음성 메모 하나 붙이기 (문헌철당 하나, 새로 붙이면 바뀐다) */
-  uploadAudio: async (bookId: string, file: File): Promise<{ book: Book }> => {
+  /** 맥북 마이크 녹음 붙이기 (문헌철당 하나, 다시 녹음하면 바뀐다). mime: audio/mp4(Safari) · audio/webm(Chrome) */
+  uploadRecording: async (bookId: string, blob: Blob, mime: string): Promise<{ book: Book }> => {
     const form = new FormData();
-    form.append('file', file, file.name);
+    const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : /wav/.test(mime) ? 'wav' : 'webm';
+    form.append('file', new File([blob], `recording.${ext}`, { type: mime.split(';')[0] }), `recording.${ext}`);
     let res: Response;
     try {
       res = await fetch(`/api/books/${bookId}/audio`, { method: 'POST', body: form });
@@ -140,6 +151,19 @@ export const api = {
     if (!res.ok) throw new ApiError(data.error ?? `음성 올리기 실패 (${res.status})`, res.status);
     return data;
   },
+
+  // ── 12단계: 소재지 좌표 · AI 훈련 ──
+  places: () => call<{ places: BookPlace[] }>('GET', '/api/places'),
+  setGeo: (id: string, body: { text: string } | { lat: number; lng: number } | { clear: true }) => call<{ book: Book; places: BookPlace[] }>('PUT', `/api/books/${id}/geo`, body),
+  training: () => call<Training>('GET', '/api/training'),
+  trainingPreview: (mode: 'photo' | 'dossier') => call<{ text: string }>('GET', `/api/training/preview?mode=${mode}`),
+  addTrainingWord: (category: string, group: string, word: string) => call<Training>('POST', '/api/training/words', { category, group, word }),
+  removeTrainingWord: (category: string, word: string) => call<Training>('DELETE', '/api/training/words', { category, word }),
+  addBanned: (word: string) => call<Training>('POST', '/api/training/banned', { word }),
+  removeBanned: (word: string) => call<Training>('DELETE', '/api/training/banned', { word }),
+  setRules: (rules: string[]) => call<Training>('PUT', '/api/training/rules', { rules }),
+  resetTraining: () => call<Training>('POST', '/api/training/reset', {}),
+  setFewshot: (photoId: string, pinned: boolean) => call<Training>('POST', `/api/photos/${photoId}/fewshot`, { pinned }),
 
   /** 사진 한 장 올리기 */
   upload: async (bookId: string, file: File, signal?: AbortSignal): Promise<IngestResult> => {
@@ -178,5 +202,4 @@ export const ledgerUrl = (o: { books?: string[]; photos?: string[] } = {}) => {
   const qs = q.toString();
   return `/api/ledger.csv${qs ? `?${qs}` : ''}`;
 };
-export const AUDIO_EXT = /\.(m4a|mp3|wav|aac)$/i;
 export const MEMO_EXT = /\.(txt|md)$/i;

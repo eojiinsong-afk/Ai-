@@ -18,16 +18,16 @@ export interface DropGroup<F> {
   files: F[];
   /** 사진이 아니라서 건너뛴 파일 수 (숨김 파일 제외) */
   skipped: number;
-  /** 함께 놓은 음성 메모(.m4a·.mp3·.wav)·글 메모(.txt·.md) — 있을 때만 */
+  /** 함께 놓은 글 메모(.txt·.md) — 있을 때만 */
   side?: F[];
 }
 
-/** 문헌철에 붙는 음성·글 메모 */
-export const SIDE_FILE = /\.(m4a|mp3|wav|aac|txt|md)$/i;
+/** 12단계: 함께 넣는 글 메모만 (음성은 접수 화면에서 맥북 마이크로 바로 녹음) */
+export const SIDE_FILE = /\.(txt|md)$/i;
 export const isSideFile = (name: string) => !isHidden(name) && SIDE_FILE.test(name);
 
 /** 사진이 아닌 게 확실한 파일 (영상·보조 파일) — 올리지 않고 건너뛴다 */
-const NOT_PHOTO = /\.(mov|mp4|m4v|avi|mkv|webm|3gp|aae|xmp|json|txt|pdf|zip|thm|lrv)$/i;
+const NOT_PHOTO = /\.(mov|mp4|m4v|avi|mkv|webm|3gp|aae|xmp|json|txt|pdf|zip|thm|lrv|m4a|mp3|wav|aac|ogg)$/i;
 
 export function isHidden(name: string): boolean {
   return name.startsWith('.') || name === 'Thumbs.db' || name === 'desktop.ini';

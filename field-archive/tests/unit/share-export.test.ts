@@ -108,7 +108,7 @@ describe('공유 PDF', () => {
     const res = await post('/api/exports', { photoIds: bIds, title: '', perPage: 2 });
     expect(res.statusCode).toBe(200);
     const r = res.json();
-    expect(r).toMatchObject({ pages: 4, records: 1, tracks: 3, title: '공간 사옥', missing: [] }); // 표지 1 + 서지 카드 1 + 도판 2
+    expect(r).toMatchObject({ pages: 4, records: 1, tracks: 3, title: '공간 사옥', missing: [] }); // 요약 1 + 도판 2장씩 2 + 필름 1
     expect(r.file).toMatch(/^\d{4}-\d{2}-\d{2}_공간사옥\.pdf$/);
     expect(fs.existsSync(path.join(dataDir, 'exports', r.file))).toBe(true);
     const got = await app.inject({ method: 'GET', url: r.url });
@@ -119,12 +119,12 @@ describe('공유 PDF', () => {
     expect(dl.headers['content-disposition']).toMatch(/^attachment; filename=".+\.pdf"; filename\*=UTF-8''/);
   });
 
-  it('여러 곳이면 차례 + 칸막이, 지워진 사진은 빼고 알려 준다, 같은 이름은 -2', async () => {
+  it('여러 곳이어도 요약·도판·필름 순서, 지워진 사진은 빼고 알려 준다, 같은 이름은 -2', async () => {
     const { art, bIds } = await seedTwoRecords();
     const body = { photoIds: [art, ...bIds, art, 'p_gone'], title: '계단 · 모형 — 김수근 전 외 1곳', keywords: ['계단', '모형'], perPage: 4, theme: 'dark' };
     const r = (await post('/api/exports', body)).json();
     expect(r).toMatchObject({ records: 2, tracks: 4, missing: ['p_gone'] });
-    expect(r.pages).toBe(1 + 1 + 2 + 2); // 표지·차례·(칸막이+사진)×2
+    expect(r.pages).toBe(1 + 2 + 1); // 요약 · 도판 4장(한 페이지 2장) · 필름 밀착 인화 (perPage·theme 는 무시: 늘 A4 2장 흑백)
     expect(await pageCount(r.url)).toBe(r.pages);
     const again = (await post('/api/exports', body)).json();
     expect(again.file).toBe(r.file.replace(/\.pdf$/, '-2.pdf'));

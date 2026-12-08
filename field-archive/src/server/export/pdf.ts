@@ -1,15 +1,20 @@
 /**
- * 열람·복사함 PDF — 표지(사진 더미) → (2곳 이상이면) 차례 → [마이크로피시 서지 카드 → 도판 페이지] × 문헌철.
- * A4 세로, 밝은 종이(기본) 또는 어두운 판. 사진은 저장본(WebP)을 JPEG 로 줄여 넣는다.
+ * 12단계: 편집 디자인 A4 세로 PDF — 완전한 흑백 (#FFFFFF 종이 · #000000 글자, 따뜻한 색 없음).
+ *   ① 요약 페이지: 문헌철마다 청구기호 · 3줄 초록 · 서지 항목 (넘치면 다음 페이지로)
+ *   ② 도판 페이지: 한 페이지에 사진 2장, 한 장이 A4 의 절반을 꽉 채운다 (비율 유지, 가운데 잘라 채우기)
+ *      · 사진 왼쪽 위: 흰 바탕 + 1pt 검은 테두리 라벨 상자 (청구기호 · 도판 번호 · 캡션 · 키워드)
+ *      · 사진 오른쪽 아래: © 2026 EOJIN. All rights reserved. (작은 흰 상자 + 0.75pt 테두리)
+ *   ③ 마지막: 필름 밀착 인화 페이지 (#141414 바탕 + A1, A2 … 좌표)
+ * 글꼴: Noto Sans KR (한글) + Jost (Futura 계열, 영문·숫자) — 글자마다 알맞은 글꼴로 나눠 찍는다.
  */
 import path from 'node:path';
 import fontkit from '@pdf-lib/fontkit';
-import { type Color, degrees, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from 'pdf-lib';
+import { type Color, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from 'pdf-lib';
 import sharp from 'sharp';
 import type { Book } from '../db/repo/books';
 import type { Photo } from '../db/repo/photos';
 import { type FontRole, subsetFonts } from './fonts';
-import { type ArtworkInfo, groupByRecord, groupStartPages, type PdfTheme, type PerPage, periodOf, planPages } from './layout';
+import { type ArtworkInfo, chunk, groupByRecord, type PdfTheme, type PerPage, periodOf } from './layout';
 
 export interface ExportPhoto {
   photo: Photo;
@@ -20,8 +25,10 @@ export interface ExportPhoto {
 export interface ExportInput {
   title: string;
   keywords: string[];
-  perPage: PerPage;
-  theme: PdfTheme;
+  /** 예전 설정 (12단계부터 늘 한 페이지 2장) */
+  perPage?: PerPage;
+  /** 예전 설정 (12단계부터 늘 흰 종이 흑백) */
+  theme?: PdfTheme;
   photos: ExportPhoto[];
   books: Map<string, Book>;
   dataDir: string;
@@ -35,34 +42,33 @@ export interface ExportResult {
   tracks: number;
 }
 
-// ── 크기 (pt) ──
-const W = 595.28;
-const H = 841.89;
-const M = 40;
-const CW = W - M * 2;
-const TOP = 56; // 머리줄 아래
-const BOTTOM = H - 44; // 꼬리줄 위
+/** 모든 도판 위에 찍는 저작권 문구 */
+export const COPYRIGHT = '© 2026 EOJIN. All rights reserved.';
 
-const hex = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
-interface Palette {
-  bg: Color;
-  ink: Color;
-  sub: Color;
-  faint: Color;
-  line: Color;
-  panel: Color;
-  signal: Color;
-  cobalt: Color;
-}
-const PALETTES: Record<PdfTheme, Palette> = {
-  light: { bg: hex('#F4F1EA'), ink: hex('#24221F'), sub: hex('#6E675C'), faint: hex('#A69F93'), line: hex('#CFC8BA'), panel: hex('#E7E2D7'), signal: hex('#F23920'), cobalt: hex('#145BE8') },
-  dark: { bg: hex('#24221F'), ink: hex('#EBE6DC'), sub: hex('#A69F93'), faint: hex('#6E675C'), line: hex('#4E4A42'), panel: hex('#2F2C28'), signal: hex('#F23920'), cobalt: hex('#367BFF') },
-};
-/** 마이크로피시 카드: 밝은 서지 띠 · 필름 바탕 (판 색과 상관없이 같은 색) */
-const FICHE = { band: hex('#F4F1EA'), bandInk: hex('#24221F'), bandSub: hex('#6E675C'), film: hex('#151412'), filmEdge: hex('#23211E'), filmHole: hex('#211F1C'), filmInk: hex('#EBE6DC'), filmSub: hex('#A69F93') };
-/** PDF 에 늘 찍히는 한글 머리말 (글꼴 잘라 넣기용) */
-const FIXED_KR = 'ARCHIVIST · 건축답사 마이크로필름 서고 청구기호 문헌명 접수일 분류 미분류 3줄 초록 구조·물성 공간·동선 변형·사용흔적 소재지 채집 디테일 도판 음성 원문 필름 미기재 열람·복사함 문헌철 통합 분석 전 연월 매 다음 페이지 — + / 0123456789';
-const WHITE = rgb(1, 1, 1);
+// ── 크기 (pt) — A4 세로 ──
+export const PAGE_W = 595.28;
+export const PAGE_H = 841.89;
+const W = PAGE_W;
+const H = PAGE_H;
+const M = 18; // 바깥 여백 (사진을 크게)
+const TOP = 26; // 머리줄 아래
+const BOTTOM = H - 22; // 꼬리줄 위
+const GAP = 10; // 사진 두 장 사이
+/** 도판 한 칸 (A4 의 절반) */
+export const SLOT = { x: M, w: W - M * 2, h: (BOTTOM - TOP - GAP) / 2 };
+
+const grey = (v: number) => rgb(v / 255, v / 255, v / 255);
+/** 완전한 무채색만 (R = G = B) */
+const INK = grey(0);
+const INK2 = grey(17);
+const SUB = grey(102);
+const LINE = grey(204);
+const HAIR = grey(224);
+const PANEL = grey(242);
+const PAPER = grey(255);
+const FILM = grey(20); // #141414
+const FILM_EDGE = grey(34);
+const FILM_SUB = grey(170);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const stamp = (at: string | null) => {
@@ -126,7 +132,7 @@ const dateOnly = (at: string | null | undefined) => {
 /** 서지 카드 2열 표 (빈 칸은 '미기재' — 짐작해서 채우지 않는다) */
 export function ficheRows(book: Book, photos: readonly Photo[] = []): Array<[string, string]> {
   const d = book.dossier;
-  const c = centroid(photos);
+  const c = book.geo ?? centroid(photos);
   const where = [d?.location, regionOf(book), c ? coordOf(c.lat, c.lng) : ''].filter(Boolean).join(' / ');
   const or = (v: string | undefined | null) => (v && v.trim() ? v.trim() : '미기재');
   return [
@@ -139,69 +145,84 @@ export function ficheRows(book: Book, photos: readonly Photo[] = []): Array<[str
   ];
 }
 
+/** 라벨 상자에 넣을 키워드: 채집 칩 → 표준 태그 */
+export const plateKeywords = (p: Photo) => ((p.detailTags ?? []).length ? p.detailTags : [...p.tags, ...p.extraTags]).slice(0, 6);
+
+const isKorean = (cp: number) => (cp >= 0x1100 && cp <= 0x11ff) || (cp >= 0x3000 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7af) || (cp >= 0xff00 && cp <= 0xffef);
+
 export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const now = input.now ?? new Date();
-  const C = PALETTES[input.theme];
   const groups = groupByRecord(input.photos.map((e) => ({ ...e, bookId: e.photo.bookId })));
-  const plan = planPages(groups, input.perPage);
-  const starts = groupStartPages(plan);
-  const total = plan.length;
   const bookOf = (id: string) => input.books.get(id);
-  const groupTitle = (gi: number) => bookOf(groups[gi]!.bookId)?.title ?? 'PROJECT';
+  const records = groups.length;
+  const tracks = input.photos.length;
+  const recordBooks = groups.map((g) => bookOf(g.bookId));
+  const callOf = (b: Book | undefined) => b?.callNumber ?? '540.미분류';
 
   // ── 글꼴: 이 PDF 에 들어갈 글자만 ──
   const allText = [
     input.title,
     input.keywords.join(' '),
-    FIXED_KR,
-    ...[...input.books.values()].map((b) => `${b.title} ${b.visitYm ?? ''} ${b.callNumber ?? ''} ${b.className ?? ''} ${b.createdAt} ${ficheRows(b).map(([, v]) => v).join(' ')} ${b.dossier?.abstract.join(' ') ?? ''}`),
-    ...input.photos.map((e) => `${e.photo.title} ${e.photo.plateCaption} ${e.photo.filename} ${photoRows(e.photo, bookOf(e.photo.bookId), e.artwork).map(([, v]) => v).join(' ')}`),
+    'ARCHIVIST 건축답사 마이크로필름 서고 요약 초록 도판 필름 밀착 인화 문헌철 미기재 미분류 페이지 통합 분석 전 매',
+    COPYRIGHT,
+    ...recordBooks.map((b) => (b ? `${b.title} ${b.visitYm ?? ''} ${b.callNumber ?? ''} ${b.className ?? ''} ${ficheRows(b).map(([k, v]) => `${k} ${v}`).join(' ')} ${b.dossier?.abstract.join(' ') ?? ''}` : '')),
+    ...input.photos.map((e) => `${plateCaptionOf(e.photo)} ${plateKeywords(e.photo).join(' ')}`),
   ].join('\n');
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(input.title);
+  doc.setAuthor('EOJIN');
   doc.setCreator('ARCHIVIST');
   doc.setProducer('ARCHIVIST · FIELD ARCHIVE (local)');
   doc.setCreationDate(now);
   const bytes = await subsetFonts(allText);
-  const fonts = {} as Record<FontRole, PDFFont>;
-  for (const role of Object.keys(bytes) as FontRole[]) fonts[role] = await doc.embedFont(bytes[role].bytes, { subset: bytes[role].subset });
-  const charsets = new Map<PDFFont, Set<number>>();
-  const has = (f: PDFFont, text: string) => {
-    let set = charsets.get(f);
-    if (!set) charsets.set(f, (set = new Set(f.getCharacterSet())));
-    for (const ch of text) if (ch !== ' ' && !set.has(ch.codePointAt(0)!)) return false;
-    return true;
-  };
-  /** 영문 글꼴에 없는 글자(한글 등)가 있으면 한글 글꼴로 */
-  const pick = (f: PDFFont, text: string) => (has(f, text) ? f : f === fonts.monoBold || f === fonts.display ? fonts.krBold : fonts.kr);
+  const F = {} as Record<FontRole, PDFFont>;
+  for (const role of Object.keys(bytes) as FontRole[]) F[role] = await doc.embedFont(bytes[role].bytes, { subset: bytes[role].subset });
+  const latinSet = new Set(F.sans.getCharacterSet());
 
-  // ── 그리기 도우미 (왼쪽 위 기준 좌표) ──
-  const text = (pg: PDFPage, s: string, x: number, y: number, size: number, font: PDFFont, color: Color, opts: { align?: 'left' | 'right'; spacing?: number } = {}) => {
-    if (!s) return;
-    const f = pick(font, s);
-    const w = f.widthOfTextAtSize(s, size) + (opts.spacing ?? 0) * Math.max(0, [...s].length - 1);
-    const x0 = opts.align === 'right' ? x - w : x;
-    if (opts.spacing) {
-      let cx = x0;
-      for (const ch of s) {
-        const cf = pick(font, ch);
-        pg.drawText(ch, { x: cx, y: H - y - size * 0.78, size, font: cf, color });
-        cx += cf.widthOfTextAtSize(ch, size) + opts.spacing;
-      }
-      return;
+  type Weight = 'regular' | 'medium' | 'bold';
+  const latinFont = (w: Weight) => (w === 'bold' ? F.sansBold : w === 'medium' ? F.sansMed : F.sans);
+  const krFont = (w: Weight) => (w === 'regular' ? F.kr : F.krBold);
+  /** 글자를 글꼴별 조각으로: 한글·없는 글자는 Noto Sans KR, 나머지는 Jost */
+  const runs = (s: string, w: Weight): Array<{ t: string; f: PDFFont }> => {
+    const out: Array<{ t: string; f: PDFFont }> = [];
+    for (const ch of s.normalize('NFC')) {
+      const cp = ch.codePointAt(0)!;
+      const f = !isKorean(cp) && (latinSet.has(cp) || ch === ' ') ? latinFont(w) : krFont(w);
+      const last = out[out.length - 1];
+      if (last && last.f === f) last.t += ch;
+      else out.push({ t: ch, f });
     }
-    pg.drawText(s, { x: x0, y: H - y - size * 0.78, size, font: f, color });
+    return out;
   };
-  const width = (s: string, size: number, font: PDFFont) => pick(font, s).widthOfTextAtSize(s, size);
-  /** 낱말 단위로 줄바꿈, 너무 긴 낱말은 글자 단위. maxLines 를 넘으면 … */
-  const wrap = (s: string, size: number, font: PDFFont, maxW: number, maxLines: number): string[] => {
+  const width = (s: string, size: number, w: Weight = 'regular', spacing = 0) =>
+    runs(s, w).reduce((sum, r) => sum + r.f.widthOfTextAtSize(r.t, size), 0) + spacing * Math.max(0, [...s].length - 1);
+  /** 왼쪽 위 기준 좌표로 글자 찍기 */
+  const text = (pg: PDFPage, s: string, x: number, y: number, size: number, color: Color, o: { w?: Weight; align?: 'left' | 'right'; spacing?: number } = {}) => {
+    if (!s) return;
+    const w = o.w ?? 'regular';
+    let cx = o.align === 'right' ? x - width(s, size, w, o.spacing) : x;
+    const baseY = H - y - size * 0.8;
+    for (const r of runs(s, w)) {
+      if (o.spacing) {
+        for (const ch of r.t) {
+          pg.drawText(ch, { x: cx, y: baseY, size, font: r.f, color });
+          cx += r.f.widthOfTextAtSize(ch, size) + o.spacing;
+        }
+      } else {
+        pg.drawText(r.t, { x: cx, y: baseY, size, font: r.f, color });
+        cx += r.f.widthOfTextAtSize(r.t, size);
+      }
+    }
+  };
+  /** 낱말 단위 줄바꿈 (긴 낱말은 글자 단위), maxLines 넘으면 … */
+  const wrap = (s: string, size: number, w: Weight, maxW: number, maxLines: number): string[] => {
     const lines: string[] = [];
     for (const para of s.replace(/\r/g, '').split('\n')) {
       let line = '';
-      for (const word of para.split(/(\s+)/).filter((w) => w !== '')) {
+      for (const word of para.split(/(\s+)/).filter((x) => x !== '')) {
         const next = line + word;
-        if (width(next, size, font) <= maxW) {
+        if (width(next, size, w) <= maxW) {
           line = next;
           continue;
         }
@@ -209,7 +230,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
         line = '';
         let piece = '';
         for (const ch of word.trimStart()) {
-          if (width(piece + ch, size, font) > maxW) {
+          if (width(piece + ch, size, w) > maxW) {
             lines.push(piece);
             piece = '';
           }
@@ -222,312 +243,217 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     if (lines.length <= maxLines) return lines;
     const out = lines.slice(0, maxLines);
     let last = out[maxLines - 1]!;
-    while (last && width(`${last}…`, size, font) > maxW) last = last.slice(0, -1);
+    while (last && width(`${last}…`, size, w) > maxW) last = last.slice(0, -1);
     out[maxLines - 1] = `${last}…`;
     return out;
   };
   const rect = (pg: PDFPage, x: number, y: number, w: number, h: number, o: { fill?: Color; stroke?: Color; lw?: number }) =>
-    pg.drawRectangle({ x, y: H - y - h, width: w, height: h, color: o.fill, borderColor: o.stroke, borderWidth: o.stroke ? (o.lw ?? 0.6) : 0 });
+    pg.drawRectangle({ x, y: H - y - h, width: w, height: h, color: o.fill, borderColor: o.stroke, borderWidth: o.stroke ? (o.lw ?? 1) : 0 });
   const hline = (pg: PDFPage, x1: number, x2: number, y: number, color: Color, lw = 0.5) => pg.drawLine({ start: { x: x1, y: H - y }, end: { x: x2, y: H - y }, thickness: lw, color });
-  const brackets = (pg: PDFPage, x: number, y: number, w: number, h: number, color: Color, len = 10, lw = 0.9) => {
-    const L = (x1: number, y1: number, x2: number, y2: number) => pg.drawLine({ start: { x: x1, y: H - y1 }, end: { x: x2, y: H - y2 }, thickness: lw, color });
-    L(x, y, x + len, y), L(x, y, x, y + len);
-    L(x + w, y, x + w - len, y), L(x + w, y, x + w, y + len);
-    L(x, y + h, x + len, y + h), L(x, y + h, x, y + h - len);
-    L(x + w, y + h, x + w - len, y + h), L(x + w, y + h, x + w, y + h - len);
-  };
 
-  // ── 사진 (WebP 저장본 → JPEG) ──
-  const cache = new Map<string, PDFImage>();
-  const image = async (p: Photo, maxPx: number, crop?: { w: number; h: number }): Promise<PDFImage | null> => {
-    const key = `${p.id}:${maxPx}:${crop ? `${crop.w}x${crop.h}` : ''}`;
-    const hit = cache.get(key);
-    if (hit) return hit;
+  // ── 사진 (WebP 저장본 → JPEG, 칸에 꼭 맞게 가운데 잘라 채우기) ──
+  const cache = new Map<string, PDFImage | null>();
+  const coverImage = async (p: Photo, w: number, h: number, px: number): Promise<PDFImage | null> => {
+    const key = `${p.id}:${Math.round(w)}x${Math.round(h)}:${px}`;
+    if (cache.has(key)) return cache.get(key)!;
+    let img: PDFImage | null = null;
     try {
-      const src = sharp(path.join(input.dataDir, p.objectKey)).rotate();
-      const resized = crop
-        ? src.resize({ width: Math.round(maxPx), height: Math.round((maxPx * crop.h) / crop.w), fit: 'cover', position: 'attention' })
-        : src.resize({ width: maxPx, height: maxPx, fit: 'inside', withoutEnlargement: true });
-      const jpg = await resized.flatten({ background: '#ffffff' }).jpeg({ quality: 80, mozjpeg: true }).toBuffer();
-      const img = await doc.embedJpg(jpg);
-      cache.set(key, img);
-      return img;
+      const jpg = await sharp(path.join(input.dataDir, p.objectKey))
+        .rotate()
+        .resize({ width: px, height: Math.round((px * h) / w), fit: 'cover', position: 'centre' })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 84, mozjpeg: true })
+        .toBuffer();
+      img = await doc.embedJpg(jpg);
     } catch {
-      return null;
+      img = null;
     }
-  };
-  /** 상자 안에 비율 그대로 (가운데) + 모서리 꺾쇠 */
-  const photoIn = async (pg: PDFPage, p: Photo, x: number, y: number, w: number, h: number, maxPx: number) => {
-    rect(pg, x, y, w, h, { fill: C.panel });
-    const img = await image(p, maxPx);
-    if (!img) {
-      text(pg, 'IMAGE NOT FOUND', x + w / 2 - 40, y + h / 2, 7, fonts.mono, C.faint);
-      return;
-    }
-    const s = Math.min(w / img.width, h / img.height);
-    const iw = img.width * s;
-    const ih = img.height * s;
-    const ix = x + (w - iw) / 2;
-    const iy = y + (h - ih) / 2;
-    pg.drawImage(img, { x: ix, y: H - iy - ih, width: iw, height: ih });
-    brackets(pg, ix - 3, iy - 3, iw + 6, ih + 6, C.ink, 8, 0.7);
+    cache.set(key, img);
+    return img;
   };
 
-  // ── 머리줄·꼬리줄 ──
-  const chrome = (pg: PDFPage, n: number, right: string) => {
-    rect(pg, 0, 0, W, H, { fill: C.bg });
-    text(pg, 'ARCHIVIST', M, 22, 7, fonts.display, C.ink, { spacing: 0.6 });
-    text(pg, '건축답사 마이크로필름 서고', M + 62, 21.5, 7, fonts.kr, C.sub);
-    text(pg, right, W - M, 23, 6.5, fonts.mono, C.sub, { align: 'right', spacing: 0.4 });
-    hline(pg, M, W - M, 36, C.line);
-    hline(pg, M, W - M, H - 30, C.line);
-    const t = wrap(input.title, 6.5, fonts.kr, CW - 120, 1)[0] ?? '';
-    text(pg, t, M, H - 24, 6.5, fonts.kr, C.sub);
-    text(pg, `PAGE ${pad(n)} / ${pad(total)}`, W - M, H - 24, 6.5, fonts.mono, C.sub, { align: 'right', spacing: 0.4 });
-    pg.drawRectangle({ x: M, y: H - 36 - 1.2, width: 18, height: 1.2, color: C.signal });
-  };
-  /** 키 | 값 표. 돌려주는 값 = 다음 y */
-  const table = (pg: PDFPage, rows: Array<[string, string]>, x: number, y: number, w: number, o: { keyW: number; size: number; maxLines: (k: string) => number; bottom: number }) => {
-    let cy = y;
-    for (const [k, v] of rows) {
-      const lh = o.size * 1.45;
-      const lines = wrap(v, o.size, fonts.kr, w - o.keyW - 8, o.maxLines(k));
-      const h = Math.max(lines.length, 1) * lh + 7;
-      if (cy + h > o.bottom) break;
-      text(pg, k, x, cy + 4.5, o.size - 1.5, fonts.mono, k === 'ARTIST' || k === 'WORK' || k === 'YEAR' || k === 'CAPTION' ? C.signal : C.sub, { spacing: 0.5 });
-      lines.forEach((l, i) => text(pg, l, x + o.keyW + 8, cy + 3.5 + i * lh, o.size, fonts.kr, C.ink));
-      pg.drawLine({ start: { x: x + o.keyW, y: H - cy - 1 }, end: { x: x + o.keyW, y: H - cy - h + 1 }, thickness: 0.4, color: C.line });
-      hline(pg, x, x + w, cy + h, C.line, 0.4);
-      cy += h;
-    }
-    return cy;
+  // ── 머리줄 (꼬리줄·쪽 번호는 다 만든 뒤에) ──
+  const head = (pg: PDFPage, right: string) => {
+    rect(pg, 0, 0, W, H, { fill: PAPER });
+    text(pg, 'ARCHIVIST', M, 9, 7, INK, { w: 'bold', spacing: 1.6 });
+    text(pg, '건축답사 마이크로필름 서고', M + width('ARCHIVIST', 7, 'bold', 1.6) + 10, 9, 6.5, SUB);
+    text(pg, right, W - M, 9, 6.5, SUB, { align: 'right' });
   };
 
-  const records = groups.length;
-  const tracks = input.photos.length;
-  const recordBooks = groups.map((g) => bookOf(g.bookId));
-  const pageRight = (gi: number) => (records > 1 ? `PRJ ${pad(gi + 1)} / ${pad(records)} · ${groupTitle(gi)}` : groupTitle(gi));
-
-  for (let i = 0; i < plan.length; i++) {
-    const item = plan[i]!;
-    const pg = doc.addPage([W, H]);
-    const n = i + 1;
-
-    if (item.kind === 'cover') {
-      chrome(pg, n, `SHARED REFERENCE / ${dateLabel(now)}`);
-      // 사진 더미: 표지 사진 뒤로 인화지 두 장이 비뚤게 겹쳐 있고, 스캔 조준선이 표지를 겨눈다
-      const J = 300;
-      const jx = M;
-      const jy = 70;
-      const paper = input.theme === 'dark' ? hex('#393530') : hex('#E7E2D7');
-      const edge = input.theme === 'dark' ? C.faint : hex('#B9B2A2');
-      for (const [dx, dy, deg] of [
-        [34, 14, -7],
-        [18, 6, 4],
-      ] as const) {
-        pg.drawRectangle({ x: jx + dx, y: H - jy - J + dy, width: J, height: J, color: paper, borderColor: edge, borderWidth: 0.6, rotate: degrees(deg) });
-      }
-      // 오른쪽 스캔 표: 다홍 태그 + 장 수
-      const tx = jx + J + 46;
-      rect(pg, tx, jy + 18, 76, 22, { fill: C.signal });
-      text(pg, 'SCAN', tx + 8, jy + 33, 8, fonts.display, WHITE, { spacing: 0.6 });
-      text(pg, `${pad(tracks)} PHOTOS`, tx, jy + 58, 7, fonts.mono, C.sub, { spacing: 0.5 });
-      text(pg, `${pad(records)} PROJECTS`, tx, jy + 72, 7, fonts.mono, C.sub, { spacing: 0.5 });
-      const first = input.photos[0]?.photo;
-      rect(pg, jx, jy, J, J, { fill: hex('#2F2C28') });
-      const cover = first ? await image(first, 1400, { w: 1, h: 1 }) : null;
-      if (cover) pg.drawImage(cover, { x: jx, y: H - jy - J, width: J, height: J });
-      rect(pg, jx, jy, J, J, { stroke: C.ink, lw: 0.6 });
-      brackets(pg, jx + 8, jy + 8, J - 16, J - 16, WHITE, 12, 0.9);
-      rect(pg, jx + 8, jy + J - 40, J - 16, 32, { fill: hex('#24221F') });
-      text(pg, 'ARCHIVIST / 열람·복사함', jx + 16, jy + J - 33, 6, fonts.mono, hex('#A69F93'), { spacing: 0.5 });
-      text(pg, `PHOTOS ${pad(tracks)} · PROJECTS ${pad(records)}`, jx + 16, jy + J - 22, 7.5, fonts.display, WHITE, { spacing: 0.4 });
-      text(pg, dateLabel(now), jx + J - 16, jy + J - 22, 7.5, fonts.display, WHITE, { align: 'right' });
-      // 아래: 제목 · 표
-      let y = jy + J + 46;
-      text(pg, 'SHARE / FIELD REFERENCE', M, y, 7, fonts.mono, C.signal, { spacing: 0.8 });
-      y += 16;
-      for (const line of wrap(input.title, 24, fonts.krBold, CW, 3)) {
-        text(pg, line, M, y, 24, fonts.krBold, C.ink);
-        y += 32;
-      }
-      y += 10;
-      hline(pg, M, W - M, y, C.ink, 0.8);
-      const places = recordBooks.map((b) => b?.title ?? '').filter(Boolean);
-      table(
-        pg,
-        [
-          ['KEYWORDS', input.keywords.join(' · ')],
-          ['PLACES', places.join(' · ')],
-          ['PERIOD', periodOf(recordBooks.map((b) => b?.visitYm ?? null))],
-          ['PHOTOS', `${pad(tracks)} PHOTOS / ${pad(records)} PROJECTS / ${pad(total)} PAGES`],
-          ['LAYOUT', `${input.perPage} PER PAGE / A4`],
-          ['GENERATED', `${dateLabel(now)} ${pad(now.getHours())}:${pad(now.getMinutes())} / LOCAL ARCHIVE`],
-        ].filter(([, v]) => v) as Array<[string, string]>,
-        M,
-        y,
-        CW,
-        { keyW: 84, size: 9, maxLines: (k) => (k === 'PLACES' ? 3 : 2), bottom: BOTTOM },
-      );
-      continue;
+  // ── ① 요약 페이지 ──
+  {
+    let pg = doc.addPage([W, H]);
+    head(pg, `SUMMARY / ${dateLabel(now)}`);
+    let y = 44;
+    text(pg, 'FIELD REFERENCE · A4 EDITORIAL', M, y, 7, SUB, { w: 'medium', spacing: 1.2 });
+    y += 16;
+    for (const line of wrap(input.title, 24, 'bold', SLOT.w, 2)) {
+      text(pg, line, M, y, 24, INK, { w: 'bold' });
+      y += 32;
     }
-
-    if (item.kind === 'contents') {
-      chrome(pg, n, 'CONTENTS');
-      text(pg, 'INDEX / PROJECTS', M, 62, 7, fonts.mono, C.signal, { spacing: 0.8 });
-      text(pg, 'CONTENTS', M, 76, 26, fonts.display, C.ink, { spacing: 1 });
-      text(pg, `${pad(records)} PROJECTS · ${pad(tracks)} PHOTOS`, W - M, 90, 7, fonts.mono, C.sub, { align: 'right', spacing: 0.5 });
-      let y = 128;
-      hline(pg, M, W - M, y, C.ink, 0.8);
-      for (let gi = 0; gi < groups.length; gi++) {
-        const b = recordBooks[gi];
-        const g = groups[gi]!;
-        const rowH = 58;
-        if (y + rowH > BOTTOM) break;
-        text(pg, pad(gi + 1), M, y + 14, 20, fonts.display, C.signal);
-        const thumb = await image(g.photos[0]!.photo, 300, { w: 1, h: 1 });
-        if (thumb) pg.drawImage(thumb, { x: M + 46, y: H - y - 8 - 42, width: 42, height: 42 });
-        text(pg, wrap(b?.title ?? '', 13, fonts.krBold, CW - 200, 1)[0] ?? '', M + 100, y + 13, 13, fonts.krBold, C.ink);
-        text(pg, `${b?.visitYm ?? 'UNDATED'} / ${domainWord(b?.category)} / ${pad(g.photos.length)} PHOTOS`, M + 100, y + 34, 7, fonts.mono, C.sub, { spacing: 0.4 });
-        text(pg, `P. ${pad(starts[gi] ?? 0)}`, W - M, y + 18, 11, fonts.display, C.ink, { align: 'right' });
-        y += rowH;
-        hline(pg, M, W - M, y, C.line);
-      }
-      continue;
+    const meta = [
+      `PHOTOS ${pad(tracks)}`,
+      `DOSSIERS ${pad(records)}`,
+      `PERIOD ${periodOf(recordBooks.map((b) => b?.visitYm ?? null))}`,
+      'A4 · 2 PLATES / PAGE',
+    ].join('   ·   ');
+    text(pg, meta, M, y + 2, 7.5, INK2, { w: 'medium', spacing: 0.4 });
+    y += 16;
+    if (input.keywords.length) {
+      text(pg, input.keywords.map((k) => `#${k}`).join('  '), M, y, 8, SUB);
+      y += 14;
     }
-
-    const gi = item.group;
-    const g = groups[gi]!;
-    const book = recordBooks[gi];
-
-    if (item.kind === 'divider') {
-      // ── 마이크로피시 서지 카드 ──
-      chrome(pg, n, `문헌철 ${pad(gi + 1)} / ${pad(records)}`);
-      const call = book?.callNumber ?? '540.미분류';
-      // ① 밝은 서지 띠
-      const bandY = 48;
-      const bandH = 74;
-      rect(pg, M, bandY, CW, bandH, { fill: FICHE.band }); // 테두리 없이 밝은 종이 띠만
-      rect(pg, M, bandY, 3, bandH, { fill: C.signal });
-      text(pg, call, M + 16, bandY + 12, 12, fonts.monoBold, C.signal, { spacing: 0.6 });
-      text(pg, wrap(book?.title ?? '', 19, fonts.krBold, CW - 170, 1)[0] ?? '', M + 16, bandY + 34, 19, fonts.krBold, FICHE.bandInk);
-      text(pg, '접수일', W - M - 14, bandY + 12, 7, fonts.kr, FICHE.bandSub, { align: 'right' });
-      text(pg, dateOnly(book?.createdAt), W - M - 14, bandY + 24, 11, fonts.monoBold, FICHE.bandInk, { align: 'right', spacing: 0.4 });
-      text(pg, '1 / 1', W - M - 14, bandY + 50, 11, fonts.monoBold, FICHE.bandInk, { align: 'right', spacing: 0.6 });
-      text(pg, book?.className ? `분류 540.${book.className}` : '분류 미기재', M + 16, bandY + bandH - 15, 7, fonts.kr, FICHE.bandSub);
-      // 눈금 (띠 아래쪽 가장자리)
-      for (let tx = M + 10; tx < W - M - 4; tx += 12) pg.drawLine({ start: { x: tx, y: H - bandY - bandH }, end: { x: tx, y: H - bandY - bandH + (((tx - M - 10) / 12) % 5 === 0 ? 6 : 3) }, thickness: 0.5, color: FICHE.bandSub });
-
-      // ② 2열 서지 초록표
-      let y = bandY + bandH + 14;
-      text(pg, '3줄 초록', M, y, 7.5, fonts.krBold, C.signal);
-      const abs = book?.dossier?.abstract.filter(Boolean) ?? [];
-      let ay = y + 13;
+    hline(pg, M, W - M, y + 4, INK, 1);
+    y += 16;
+    const newPage = () => {
+      pg = doc.addPage([W, H]);
+      head(pg, 'SUMMARY · 계속');
+      y = 40;
+    };
+    for (const [gi, g] of groups.entries()) {
+      const b = recordBooks[gi];
+      const abs = b?.dossier?.abstract.filter(Boolean) ?? [];
+      const rows = b ? ficheRows(b, g.photos.map((e) => e.photo)) : [];
+      const colW = (SLOT.w - 24) / 2;
+      const rowLines = rows.map(([, v]) => Math.min(3, wrap(v, 8, 'regular', colW - 70, 3).length));
+      const half = Math.ceil(rows.length / 2);
+      const tableH = Math.max(rowLines.slice(0, half).reduce((s, n) => s + n * 11 + 6, 0), rowLines.slice(half).reduce((s, n) => s + n * 11 + 6, 0));
+      const need = 46 + Math.max(1, abs.length) * 15 + tableH + 14;
+      if (y + need > BOTTOM && y > 60) newPage();
+      text(pg, pad(gi + 1), M, y, 8, SUB, { w: 'medium' });
+      text(pg, callOf(b), M + 22, y, 11, INK, { w: 'bold', spacing: 0.3 });
+      text(pg, `${pad(g.photos.length)} PLATES · ${b?.visitYm ?? '연월 미기재'}`, W - M, y + 1, 7, SUB, { align: 'right', w: 'medium' });
+      y += 17;
+      text(pg, wrap(b?.title ?? '', 14, 'bold', SLOT.w - 22, 1)[0] ?? '', M + 22, y, 14, INK, { w: 'bold' });
+      y += 23;
       if (!abs.length) {
-        text(pg, '— 통합 분석 전 (미기재)', M, ay, 9, fonts.kr, C.faint);
-        ay += 14;
+        text(pg, '— 통합 분석 전 (초록 미기재)', M + 22, y, 8.5, SUB);
+        y += 15;
       }
       for (const [li, line] of abs.slice(0, 3).entries()) {
-        const ls = wrap(line, 9, fonts.kr, CW - 18, 2);
-        text(pg, `${li + 1}`, M, ay, 9, fonts.monoBold, C.signal);
-        ls.forEach((l, k) => text(pg, l, M + 14, ay + k * 13, 9, fonts.kr, C.ink));
-        ay += ls.length * 13 + 3;
+        const ls = wrap(line, 9, 'regular', SLOT.w - 40, 2);
+        text(pg, `${li + 1}`, M + 22, y, 8, INK, { w: 'bold' });
+        ls.forEach((l, k) => text(pg, l, M + 36, y + k * 12.5, 9, INK2));
+        y += ls.length * 12.5 + 2.5;
       }
-      y = ay + 4;
-      hline(pg, M, W - M, y, C.ink, 0.8);
-      const colW = (CW - 18) / 2;
-      const rows = book ? ficheRows(book, g.photos.map((e) => e.photo)) : [];
-      const half = Math.ceil(rows.length / 2);
-      const tOpt = { keyW: 58, size: 8, maxLines: (k: string) => (k === '채집 디테일' ? 4 : 3), bottom: 470 };
-      const y1 = table(pg, rows.slice(0, half), M, y, colW, tOpt);
-      const y2 = table(pg, rows.slice(half), M + colW + 18, y, colW, tOpt);
-      pg.drawLine({ start: { x: M + colW + 9, y: H - y }, end: { x: M + colW + 9, y: H - Math.max(y1, y2) }, thickness: 0.4, color: C.line });
-
-      // ③ 필름 바탕 + 도판 격자 — 4장 이하 2×2, 그보다 많으면 3열. 필름 높이는 실제 줄 수에 꼭 맞춘다
-      const fy = Math.min(Math.max(y1, y2) + 16, 480);
-      const plates = g.photos.slice(0, 12);
-      const cols = plates.length <= 4 ? 2 : 3;
-      const rowsN = Math.max(1, Math.ceil(plates.length / cols));
-      const gx = 10;
-      const gy = 10;
-      const padX = 14;
-      const headH = 22; // 필름 위 작은 글줄
-      const capH = 14;
-      const cellW = (CW - padX * 2 - gx * (cols - 1)) / cols;
-      const room = BOTTOM - fy - headH - 14 - (rowsN - 1) * gy;
-      const imgH = Math.min(cellW * 0.66, room / rowsN - capH);
-      const fh = headH + rowsN * (imgH + capH) + (rowsN - 1) * gy + 14;
-      rect(pg, M, fy, CW, fh, { fill: FICHE.film });
-      // 희미한 필름 구멍 (위·아래 가장자리)
-      for (let hx = M + 10; hx < W - M - 10; hx += 16) {
-        rect(pg, hx, fy + 3, 6, 2.5, { fill: FICHE.filmHole });
-        rect(pg, hx, fy + fh - 5.5, 6, 2.5, { fill: FICHE.filmHole });
-      }
-      text(pg, `${call} · 도판 ${pad(g.photos.length)}매`, M + padX, fy + 9, 6.5, fonts.mono, FICHE.filmSub, { spacing: 0.4 });
-      for (let k = 0; k < plates.length; k++) {
-        const p = plates[k]!.photo;
-        const cx = M + padX + (k % cols) * (cellW + gx);
-        const cy = fy + headH + Math.floor(k / cols) * (imgH + capH + gy);
-        const img = await image(p, 900, { w: cellW, h: imgH });
-        rect(pg, cx, cy, cellW, imgH, { fill: FICHE.filmEdge });
-        if (img) pg.drawImage(img, { x: cx, y: H - cy - imgH, width: cellW, height: imgH });
-        const cap = wrap(`도판 ${pad(k + 1)} · ${plateCaptionOf(p)}`, 7, fonts.kr, cellW, 1)[0] ?? '';
-        text(pg, cap, cx, cy + imgH + 3.5, 7, fonts.kr, FICHE.filmInk);
-      }
-      if (g.photos.length > plates.length) text(pg, `+ ${g.photos.length - plates.length}매 다음 페이지`, W - M - padX, fy + 9, 6.5, fonts.kr, FICHE.filmSub, { align: 'right' });
-      continue;
+      y += 6;
+      hline(pg, M + 22, W - M, y, HAIR, 0.5);
+      const drawRows = (list: Array<[string, string]>, x: number) => {
+        let cy = y + 6;
+        for (const [k, v] of list) {
+          const ls = wrap(v, 8, 'regular', colW - 70, 3);
+          text(pg, k, x, cy + 0.5, 7, SUB);
+          ls.forEach((l, i) => text(pg, l, x + 66, cy + i * 11, 8, v === '미기재' ? SUB : INK2));
+          cy += ls.length * 11 + 6;
+        }
+        return cy;
+      };
+      const y1 = drawRows(rows.slice(0, half), M + 22);
+      const y2 = drawRows(rows.slice(half), M + 22 + colW + 12);
+      y = Math.max(y1, y2) + 6;
+      hline(pg, M, W - M, y, LINE, 0.5);
+      y += 16;
     }
+  }
 
-    // ── 사진 페이지 ──
-    chrome(pg, n, pageRight(gi));
-    const per = input.perPage;
-    const heading = (e: ExportPhoto, idx: number, x: number, y: number, w: number, size: number) => {
-      text(pg, `도판 ${pad(idx + 1)}`, x, y, size * 0.62, fonts.krBold, C.signal, { spacing: 0.4 });
-      const title = plateCaptionOf(e.photo);
-      const lines = wrap(title, size, fonts.krBold, w, 2);
-      lines.forEach((l, li) => text(pg, l, x, y + size * 0.95 + li * size * 1.3, size, fonts.krBold, C.ink));
-      return y + size * 0.95 + lines.length * size * 1.3 + 6;
-    };
-    const rowsOf = (e: ExportPhoto) => photoRows(e.photo, bookOf(e.photo.bookId), e.artwork);
+  // ── ② 도판 페이지: 한 장 = A4 의 절반 ──
+  /** 사진 칸 위에 라벨 상자 (흰 바탕 · 1pt 검은 테두리) — 왼쪽 위 */
+  const labelBox = (pg: PDFPage, x: number, y: number, maxW: number, call: string, no: string, caption: string, keywords: string[]) => {
+    const P = 7;
+    const inner = maxW - P * 2;
+    const head1 = `${call}   ${no}`;
+    const capLines = caption ? wrap(caption, 10, 'bold', inner, 2) : [];
+    const kwLines = keywords.length ? wrap(keywords.map((k) => `#${k}`).join('  '), 7.5, 'regular', inner, 2) : [];
+    const contentW = Math.max(width(head1, 8, 'bold', 0.3), ...capLines.map((l) => width(l, 10, 'bold')), ...kwLines.map((l) => width(l, 7.5)));
+    const bw = Math.min(maxW, contentW + P * 2);
+    const bh = P + 10 + (capLines.length ? 4 + capLines.length * 13 : 0) + (kwLines.length ? 3 + kwLines.length * 10.5 : 0) + P - 2;
+    rect(pg, x, y, bw, bh, { fill: PAPER, stroke: INK, lw: 1 });
+    let cy = y + P;
+    text(pg, head1, x + P, cy, 8, INK, { w: 'bold', spacing: 0.3 });
+    cy += 14;
+    for (const l of capLines) {
+      text(pg, l, x + P, cy, 10, INK, { w: 'bold' });
+      cy += 13;
+    }
+    if (kwLines.length) cy += 3;
+    for (const l of kwLines) {
+      text(pg, l, x + P, cy, 7.5, INK2);
+      cy += 10.5;
+    }
+    return { w: bw, h: bh };
+  };
+  /** 저작권 — 오른쪽 아래 (라벨 상자와 맞은편이라 겹치지 않는다) */
+  const copyright = (pg: PDFPage, right: number, bottom: number) => {
+    const size = 6.5;
+    const tw = width(COPYRIGHT, size, 'medium', 0.2);
+    const bw = tw + 10;
+    const bh = size + 8;
+    rect(pg, right - bw, bottom - bh, bw, bh, { fill: PAPER, stroke: INK, lw: 0.75 });
+    text(pg, COPYRIGHT, right - bw + 5, bottom - bh + 4, size, INK, { w: 'medium', spacing: 0.2 });
+  };
 
-    if (per === 1) {
-      const e = item.photos[0]!;
-      const imgH = 452;
-      await photoIn(pg, e.photo, M, TOP, CW, imgH, 1800);
-      const y = heading(e, item.first, M, TOP + imgH + 16, CW, 15);
-      hline(pg, M, W - M, y, C.ink, 0.8);
-      table(pg, rowsOf(e), M, y, CW, { keyW: 70, size: 8.5, maxLines: (k) => (k === 'NOTE' ? 5 : k === 'TAGS' ? 2 : 1), bottom: BOTTOM });
-    } else if (per === 2) {
-      const slotH = (BOTTOM - TOP - 14) / 2;
-      for (let k = 0; k < item.photos.length; k++) {
-        const e = item.photos[k]!;
-        const y0 = TOP + k * (slotH + 14);
-        const imgW = 306;
-        await photoIn(pg, e.photo, M, y0, imgW, slotH, 1400);
-        const tx = M + imgW + 16;
-        const tw = CW - imgW - 16;
-        const y = heading(e, item.first + k, tx, y0 + 2, tw, 12);
-        hline(pg, tx, tx + tw, y, C.ink, 0.8);
-        table(pg, rowsOf(e), tx, y, tw, { keyW: 46, size: 7.5, maxLines: (kk) => (kk === 'NOTE' ? 6 : kk === 'TAGS' || kk === 'WORK' || kk === 'PLACE' || kk === 'CAPTION' ? 3 : 2), bottom: y0 + slotH });
-        if (k === 0 && item.photos.length > 1) hline(pg, M, W - M, y0 + slotH + 7, C.line, 0.4);
-      }
-    } else {
-      const gap = 16;
-      const sw = (CW - gap) / 2;
-      const sh = (BOTTOM - TOP - gap) / 2;
-      for (let k = 0; k < item.photos.length; k++) {
-        const e = item.photos[k]!;
-        const x0 = M + (k % 2) * (sw + gap);
-        const y0 = TOP + Math.floor(k / 2) * (sh + gap);
-        const imgH = 206;
-        await photoIn(pg, e.photo, x0, y0, sw, imgH, 1000);
-        const y = heading(e, item.first + k, x0, y0 + imgH + 9, sw, 9);
-        hline(pg, x0, x0 + sw, y, C.ink, 0.6);
-        table(pg, rowsOf(e), x0, y, sw, { keyW: 40, size: 6.5, maxLines: (kk) => (kk === 'NOTE' || kk === 'TAGS' || kk === 'WORK' || kk === 'CAPTION' ? 2 : 1), bottom: y0 + sh });
+  const plates: Array<{ e: ExportPhoto; gi: number; idx: number }> = groups.flatMap((g, gi) => g.photos.map((e, idx) => ({ e, gi, idx })));
+  for (const pair of chunk(plates, 2)) {
+    const pg = doc.addPage([W, H]);
+    const books = [...new Set(pair.map((p) => callOf(recordBooks[p.gi])))];
+    head(pg, books.join(' / '));
+    for (const [k, { e, gi, idx }] of pair.entries()) {
+      const x = SLOT.x;
+      const y = TOP + k * (SLOT.h + GAP);
+      rect(pg, x, y, SLOT.w, SLOT.h, { fill: PANEL });
+      const img = await coverImage(e.photo, SLOT.w, SLOT.h, 1800);
+      if (img) pg.drawImage(img, { x, y: H - y - SLOT.h, width: SLOT.w, height: SLOT.h });
+      else text(pg, 'IMAGE NOT FOUND', x + SLOT.w / 2, y + SLOT.h / 2, 8, SUB, { align: 'right' });
+      labelBox(pg, x + 10, y + 10, Math.min(320, SLOT.w * 0.62), callOf(recordBooks[gi]), `도판 ${pad(idx + 1)}`, plateCaptionOf(e.photo), plateKeywords(e.photo));
+      copyright(pg, x + SLOT.w - 10, y + SLOT.h - 10);
+    }
+  }
+
+  // ── ③ 필름 밀착 인화 (#141414 · A1, A2 …) ──
+  {
+    const cols = 5;
+    const pad2 = 14;
+    const gx = 8;
+    const fy = 56;
+    const cellW = (SLOT.w - pad2 * 2 - gx * (cols - 1)) / cols;
+    const cellH = cellW * 0.75;
+    const rowH = cellH + 24;
+    const rowsPerPage = Math.max(1, Math.floor((BOTTOM - fy - pad2 * 2 + 6) / rowH));
+    const perPage = rowsPerPage * cols;
+    const sheets = chunk(plates, perPage);
+    for (const [si, sheet] of sheets.entries()) {
+      const pg = doc.addPage([W, H]);
+      head(pg, 'FILM SHEET / 밀착 인화');
+      text(pg, `FILM SHEET${sheets.length > 1 ? ` ${si + 1} / ${sheets.length}` : ''}`, M, 32, 12, INK, { w: 'bold', spacing: 1 });
+      text(pg, `${pad(tracks)} FRAMES · ${pad(records)} DOSSIERS`, W - M, 36, 7, SUB, { align: 'right', w: 'medium' });
+      const rowsHere = Math.ceil(sheet.length / cols);
+      const fh = pad2 * 2 + rowsHere * rowH - 6;
+      rect(pg, M, fy, SLOT.w, fh, { fill: FILM });
+      for (const [k, { e, gi, idx }] of sheet.entries()) {
+        const r = Math.floor(k / cols);
+        const c = k % cols;
+        const cx = M + pad2 + c * (cellW + gx);
+        const cy = fy + pad2 + r * rowH;
+        rect(pg, cx, cy, cellW, cellH, { fill: FILM_EDGE });
+        const img = await coverImage(e.photo, cellW, cellH, 480);
+        if (img) pg.drawImage(img, { x: cx, y: H - cy - cellH, width: cellW, height: cellH });
+        const coord = `${String.fromCharCode(65 + ((si * rowsPerPage + r) % 26))}${c + 1}`;
+        rect(pg, cx, cy + cellH - 11, width(coord, 6.5, 'bold') + 8, 11, { fill: FILM });
+        text(pg, coord, cx + 4, cy + cellH - 9, 6.5, PAPER, { w: 'bold' });
+        text(pg, wrap(`${callOf(recordBooks[gi])} · ${pad(idx + 1)}`, 5.8, 'medium', cellW, 1)[0] ?? '', cx, cy + cellH + 4, 5.8, FILM_SUB, { w: 'medium' });
+        text(pg, wrap(plateCaptionOf(e.photo), 6, 'regular', cellW, 1)[0] ?? '', cx, cy + cellH + 12, 6, PAPER);
       }
     }
   }
 
+  // ── 꼬리줄 · 쪽 번호 ──
+  const pages = doc.getPages();
+  const footTitle = wrap(input.title, 6.5, 'regular', SLOT.w - 120, 1)[0] ?? '';
+  pages.forEach((pg, i) => {
+    text(pg, footTitle, M, H - 15, 6.5, SUB);
+    text(pg, `PAGE ${pad(i + 1)} / ${pad(pages.length)}`, W - M, H - 15, 6.5, SUB, { align: 'right', w: 'medium', spacing: 0.4 });
+  });
+
   const pdf = await doc.save();
-  return { pdf, pages: total, records, tracks };
+  return { pdf, pages: pages.length, records, tracks };
 }

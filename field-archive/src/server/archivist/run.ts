@@ -14,18 +14,52 @@ import { type Book, type Dossier, getBook } from '../db/repo/books';
 import { getPhoto, listPhotosInBook, type Photo } from '../db/repo/photos';
 import type { EventBus } from '../events/bus';
 import { buildDossierPrompt, type Correction, DOSSIER_SCHEMA, issueCallNumber, normalizeClassName, parseDossier, yymmOf } from './catalog';
+import { dropBanned, getTraining, programWords, trainingText } from './training';
 
 export interface DossierDeps {
   db: Db;
   dataDir: string;
   provider: VisionProvider;
   bus: EventBus;
+  /** Gemini 로 보내는 사진의 긴 변 (기본 1280px) */
+  geminiMaxPx?: number;
 }
 
 /** 한 문헌철에 보낼 사진 수 상한 (무료 한도·속도) */
 export const MAX_PLATES = 16;
 
-export const AUDIO_MIME: Record<string, string> = { '.m4a': 'audio/mp4', '.mp3': 'audio/mp3', '.wav': 'audio/wav', '.aac': 'audio/aac' };
+/**
+ * 맥북 마이크 녹음 파일 → Gemini 에 보낼 MIME (코덱 꼬리표 없이).
+ * Safari 의 MediaRecorder 는 audio/mp4(AAC), Chrome 은 audio/webm(Opus) 로 녹음한다.
+ */
+export const AUDIO_MIME: Record<string, string> = {
+  '.webm': 'audio/webm',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mp3',
+  '.aac': 'audio/aac',
+};
+
+/** 'audio/webm;codecs=opus' → 'audio/webm' · 파일 이름 확장자로도 */
+export function normalizeAudioMime(mimeOrName: string): string {
+  const s = (mimeOrName ?? '').trim().toLowerCase();
+  const ext = path.extname(s);
+  if (ext && AUDIO_MIME[ext]) return AUDIO_MIME[ext]!;
+  const base = s.split(';')[0]!.trim();
+  if (base === 'audio/x-m4a' || base === 'audio/m4a' || base === 'video/mp4') return 'audio/mp4';
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/mpeg') return 'audio/mp3';
+  if (base === 'audio/x-wav' || base === 'audio/wave') return 'audio/wav';
+  return base.startsWith('audio/') ? base : 'audio/webm';
+}
+
+/** MIME → 저장할 확장자 */
+export function audioExtFor(mime: string): string {
+  const m = normalizeAudioMime(mime);
+  return Object.entries(AUDIO_MIME).find(([, v]) => v === m)?.[0] ?? '.webm';
+}
 
 const running = new Set<string>();
 export const dossierRunning = (bookId: string) => running.has(bookId);
@@ -64,7 +98,8 @@ export function editPlate(db: Db, photoId: string, patch: { caption?: string; de
   return getPhoto(db, photoId)!;
 }
 
-function gpsCenter(photos: Photo[]): string | null {
+function gpsCenter(photos: Photo[], manual: { lat: number; lng: number } | null): string | null {
+  if (manual) return `${manual.lat.toFixed(5)}, ${manual.lng.toFixed(5)} (직접 입력)`;
   const pts = photos.map((p) => (p.metadata as { gps?: { lat: number; lng: number } }).gps).filter((g): g is { lat: number; lng: number } => !!g);
   if (!pts.length) return null;
   const lat = pts.reduce((s, g) => s + g.lat, 0) / pts.length;
@@ -98,6 +133,7 @@ export interface DossierOutcome {
 /** 통합 분석 한 번. 같은 문헌철이 이미 돌고 있으면 기다리지 않고 거절 */
 export async function runDossier(deps: DossierDeps, bookId: string): Promise<DossierOutcome> {
   const { db, dataDir, provider, bus } = deps;
+  const maxPx = deps.geminiMaxPx ?? 1280;
   if (running.has(bookId)) throw new Error('이 문헌철은 이미 분석 중입니다');
   const book0 = getBook(db, bookId);
   if (!book0) throw new Error('문헌철을 찾을 수 없습니다');
@@ -113,27 +149,38 @@ export async function runDossier(deps: DossierDeps, bookId: string): Promise<Dos
     const hasAudio = !!audioPath && fs.existsSync(audioPath) && provider instanceof GeminiProvider;
     if (!photos.length && !book0.memo.trim() && !hasAudio) throw new Error('분석할 도판·메모·음성이 없습니다');
     const classes = listClasses(db).map((c) => c.name);
+    const training = getTraining(db);
+    const programs = programWords(training);
     const region = (book0.locationAddress as { region?: string } | null)?.region ?? null;
     const prompt = buildDossierPrompt({
       title: book0.title,
       visitYm: book0.visitYm,
       region,
-      gps: gpsCenter(photos),
+      gps: gpsCenter(photos, book0.geo),
       memo: book0.memo,
       hasAudio,
       plates: photos.map((p, i) => ({ index: i + 1, filename: p.filename, title: p.title, tags: [...p.tags, ...p.extraTags] })),
       classes,
       corrections: recentCorrections(db),
+      training: trainingText(training, 'dossier'),
     });
 
     let text: string;
     if (provider instanceof GeminiProvider) {
       const parts: GeminiPart[] = [];
+      // 고정 예시(Few-Shot): 사람이 고친 도판 사진 + 그 캡션·키워드를 먼저 보여 준다 (이 문헌철 사진은 빼고)
+      const own = new Set(photos.map((p) => p.id));
+      const shots = training.fewshot.filter((f) => !own.has(f.photoId) && (f.caption || f.details.length) && fs.existsSync(path.join(dataDir, f.objectKey))).slice(0, 4);
+      for (const f of shots) {
+        parts.push({ text: `[고정 예시 — 정답 예] 캡션: "${f.caption}" / 키워드: ${f.details.join(', ') || '(없음)'}` });
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: (await sharp(path.join(dataDir, f.objectKey)).rotate().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer()).toString('base64') } });
+      }
+      if (shots.length) parts.push({ text: '— 여기까지 예시. 아래부터 이번 문헌철 —' });
       for (const [i, p] of photos.entries()) {
         parts.push({ text: `도판 ${i + 1} (${p.filename})` });
-        parts.push({ inlineData: { mimeType: 'image/jpeg', data: (await jpegOf(dataDir, p, 768)).toString('base64') } });
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: (await jpegOf(dataDir, p, maxPx)).toString('base64') } });
       }
-      if (hasAudio) parts.push({ inlineData: { mimeType: AUDIO_MIME[path.extname(audioPath!).toLowerCase()] ?? 'audio/mp4', data: fs.readFileSync(audioPath!).toString('base64') } });
+      if (hasAudio) parts.push({ inlineData: { mimeType: normalizeAudioMime(audioPath!), data: fs.readFileSync(audioPath!).toString('base64') } });
       parts.push({ text: prompt.user });
       text = (await provider.client.generate(prompt.system, parts, { maxOutputTokens: 8192 })).text;
     } else {
@@ -143,7 +190,10 @@ export async function runDossier(deps: DossierDeps, bookId: string): Promise<Dos
     }
 
     const ans = parseDossier(text, photos.length);
-    const className = normalizeClassName(ans.className, classes);
+    // 금지어(건물·벽·창문…)는 단독 키워드에서 뺀다
+    ans.details = dropBanned(ans.details, training.banned);
+    for (const pl of ans.plates) pl.details = dropBanned(pl.details, training.banned);
+    const className = normalizeClassName(ans.className, classes, programs);
     const isNew = !classes.includes(className);
     const book = getBook(db, bookId)!;
     const taken = (db.prepare('SELECT call_number FROM books WHERE call_number IS NOT NULL AND id <> ?').all(bookId) as Array<{ call_number: string }>).map((r) => r.call_number);
@@ -162,7 +212,7 @@ export async function runDossier(deps: DossierDeps, bookId: string): Promise<Dos
     };
     const changed: string[] = [];
     transaction(db, () => {
-      const rename = /^AirDrop 접수/.test(book.title) && ans.title ? ans.title.slice(0, 100) : null;
+      const rename = /^(AirDrop 접수|접수 \d{4}\.)/.test(book.title) && ans.title ? ans.title.slice(0, 100) : null;
       db.prepare(
         `UPDATE books SET call_number = ?, class_name = ?, dossier_json = ?, dossier_status = 'done', dossier_error = NULL, title = COALESCE(?, title), updated_at = ? WHERE id = ?`,
       ).run(callNumber, className, JSON.stringify(dossier), rename, nowIso(), bookId);

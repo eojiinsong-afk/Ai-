@@ -26,6 +26,8 @@ export interface Book {
   memo: string;
   /** 음성 메모 파일 (data 기준 경로) */
   audioKey: string | null;
+  /** 12단계: 직접 입력한 좌표 (WGS84). 사진 GPS 보다 먼저 지도에 쓴다 */
+  geo: { lat: number; lng: number } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -97,6 +99,7 @@ function toBook(r: Row): Book {
     dossierError: (r.dossier_error as string | null) ?? null,
     memo: (r.memo_text as string | null) ?? '',
     audioKey: (r.audio_key as string | null) ?? null,
+    geo: typeof r.geo_lat === 'number' && typeof r.geo_lng === 'number' ? { lat: r.geo_lat, lng: r.geo_lng } : null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -205,6 +208,13 @@ export function updateBook(db: Db, id: string, patch: BookPatch): Book {
        cover_photo_id = :coverPhotoId, location_address_json = :location, updated_at = :t
      WHERE id = :id`,
   ).run({ ...next, location: next.location === 'null' ? null : next.location, t: nowIso(), id });
+  return getBook(db, id)!;
+}
+
+/** 문헌철 좌표를 직접 넣기 / 지우기 (null) */
+export function setBookGeo(db: Db, id: string, geo: { lat: number; lng: number } | null): Book {
+  if (!getBook(db, id)) throw new BookNotFoundError(id);
+  db.prepare('UPDATE books SET geo_lat = ?, geo_lng = ?, updated_at = ? WHERE id = ?').run(geo?.lat ?? null, geo?.lng ?? null, nowIso(), id);
   return getBook(db, id)!;
 }
 

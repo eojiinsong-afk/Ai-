@@ -3,26 +3,30 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset, takeDemoNotice } from '../lib/demo';
 import { queueProgress } from '../lib/records';
-import { go, hrefOf, type Route, useRoute } from '../lib/router';
+import { go, hrefOf, type Route, type Section, sectionOf, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
-import { useLaser } from './Laser';
 import { useAudio } from '../lib/sound';
 
-const TABS = [
-  { no: '01', label: '서고함', route: { name: 'library' } },
-  { no: '02', label: '기록목록', route: { name: 'tracks' } },
-  { no: '03', label: '소재지', route: { name: 'map' } },
-] as const satisfies ReadonlyArray<{ no: string; label: string; route: Route }>;
+/** 12단계: 위쪽 세 원 — 접수(빨강) / 확인(파랑) / 출력(초록). 둥근 것은 이 세 원뿐 */
+const NAV = [
+  { key: 'intake', label: '접수', color: '#E03A2F', route: { name: 'intake' }, hint: '사진 · 녹음 · 메모 · 좌표' },
+  { key: 'view', label: '확인', color: '#1E56C5', route: { name: 'library' }, hint: '서고 · 소재지 · AI 훈련' },
+  { key: 'output', label: '출력', color: '#1E824C', route: { name: 'output' }, hint: 'PDF · CSV' },
+] as const satisfies ReadonlyArray<{ key: Section; label: string; color: string; route: Route; hint: string }>;
 
-/** 위쪽 고정 바: 브랜드 / 01 서고함 · 02 기록목록 · 03 소재지 / 검색 · AI 상태 · 진행 막대 · LASER · 소리 */
+/** 확인 아래의 흑백 글자 스위치 */
+const SUB = [
+  { label: '서고', route: { name: 'library' }, on: ['library', 'book', 'tracks'] },
+  { label: '소재지', route: { name: 'map' }, on: ['map'] },
+  { label: 'AI 훈련', route: { name: 'training' }, on: ['training'] },
+] as const satisfies ReadonlyArray<{ label: string; route: Route; on: readonly Route['name'][] }>;
+
+/** 위쪽 고정 바: 글자 상표 / 세 원 / 엔진 표시 · 진행 · 소리 */
 export function TopBar() {
   const route = useRoute();
-  const current = route.name === 'book' ? 'tracks' : route.name;
-  const laser = useLaser();
-  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
-
+  const section = sectionOf(route);
   return (
-    <header className="topbar">
+    <header className="topbar mono-bar">
       <a
         className="brand"
         href="#/"
@@ -32,58 +36,65 @@ export function TopBar() {
           window.scrollTo({ top: 0 });
         }}
       >
-        <span className="brand-mark" aria-hidden="true">
-          <i />
-        </span>
-        <span className="brand-copy">
-          <span className="brand-name">ARCHIVIST</span>
-          <span className="brand-sub">건축답사 마이크로필름 서고</span>
-        </span>
+        <span className="brand-name">ARCHIVIST</span>
+        <span className="brand-sub">건축답사 마이크로필름 서고</span>
       </a>
 
-      <nav className="main-nav" aria-label="Main navigation" role="tablist">
-        {TABS.map((t, i) => (
+      <nav className="circle-nav" aria-label="주 메뉴">
+        {NAV.map((n) => (
           <button
-            key={t.label}
-            ref={(el) => {
-              tabs.current[i] = el;
-            }}
-            className="nav-tab"
-            role="tab"
+            key={n.key}
             type="button"
-            aria-selected={current === t.route.name}
-            tabIndex={current === t.route.name ? 0 : -1}
+            className={`circle-btn${section === n.key ? ' on' : ''}`}
+            aria-current={section === n.key ? 'page' : undefined}
+            title={n.hint}
             onClick={() => {
-              // 02 SCANS 를 누르면: 지금 보던 프로젝트가 있으면 그대로, 없으면 모든 사진
-              if (t.route.name === 'tracks' && route.name === 'book') return;
-              if (t.route.name === 'library') useUi.getState().clearSearch();
-              go(t.route);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-              e.preventDefault();
-              tabs.current[(i + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length]?.focus();
+              if (n.key === 'view' && section === 'view') return;
+              go(n.route);
             }}
           >
-            <span className="tab-no">{t.no}</span>
-            {t.label}
+            <span className="circle" style={{ background: n.color }} aria-hidden="true" />
+            <span className="circle-label">{n.label}</span>
           </button>
         ))}
       </nav>
 
       <div className="header-tools">
-        <SearchBox route={route} />
-        <div className="system-readout" aria-label="System status">
-          <AiStatus />
-          <AnalysisStatus />
-        </div>
-        <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle} title={laser.on ? "레이저 조준선 끄기" : "레이저 조준선 켜기"} aria-label={laser.on ? "LASER ON" : "LASER OFF"}>
-          <span className="switch-dot" />
-          <span>{laser.on ? 'LASER ON' : 'LASER OFF'}</span>
-        </button>
+        <AiStatus />
+        <AnalysisStatus />
         <AudioControls />
       </div>
     </header>
+  );
+}
+
+/** 확인 화면 아래 줄: 서고 / 소재지 / AI 훈련 + 검색 */
+export function SubNav() {
+  const route = useRoute();
+  if (sectionOf(route) !== 'view') return null;
+  return (
+    <div className="sub-nav">
+      <nav className="text-switch" aria-label="확인">
+        {SUB.map((s) => {
+          const on = (s.on as readonly string[]).includes(route.name);
+          return (
+            <button
+              key={s.label}
+              type="button"
+              className={on ? 'on' : ''}
+              aria-pressed={on}
+              onClick={() => {
+                if (s.route.name === 'library') useUi.getState().clearSearch();
+                go(s.route);
+              }}
+            >
+              {s.label}
+            </button>
+          );
+        })}
+      </nav>
+      <SearchBox route={route} />
+    </div>
   );
 }
 
@@ -188,10 +199,11 @@ function AnalysisStatus() {
   );
 }
 
-/** AI 상태 (누르면 자세히: 모델·깨우기·실패 다시) */
+/** 엔진 표시 — ENGINE: GEMINI · gemini-3.5-flash-lite / ENGINE: OLLAMA. 오류는 API 가 준 말 그대로 (누르면 자세히) */
 function AiStatus() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['state'], queryFn: api.state, refetchInterval: 15_000 });
+  const { data: config } = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -205,20 +217,19 @@ function AiStatus() {
   const ai = data?.ai;
   const paused = data?.queue.state === 'paused';
   const ok = ai && (ai.state === 'ready' || ai.state === 'loaded');
-  const tone = !ai ? 'wait' : paused || !ok ? 'bad' : ai.loaded ? 'ok' : 'wait';
-  const label = !ai
-    ? 'AI …'
+  const engine = config?.engineLabel ?? (ai ? (ai.model.toLowerCase().includes('gemini') ? `ENGINE: GEMINI · ${ai.model}` : 'ENGINE: OLLAMA') : 'ENGINE: …');
+  const stateText = !ai
+    ? '…'
     : paused
-      ? 'AI PAUSED'
+      ? 'PAUSED'
       : ai.state === 'not_running'
-        ? 'OLLAMA OFF'
+        ? 'OFF'
         : ai.state === 'model_missing'
           ? 'NO MODEL'
           : ai.state === 'error'
-            ? 'AI ERROR'
-            : ai.loaded
-              ? 'AI READY'
-              : 'AI STANDBY';
+            ? 'ERROR'
+            : 'READY';
+  const errorText = ai && !ok ? ai.message : paused ? (data?.queue.pausedBecause ?? '') : '';
   const failed = data?.counts.failed ?? 0;
 
   const run = async (fn: () => Promise<unknown>, done: string) => {
@@ -236,17 +247,20 @@ function AiStatus() {
 
   return (
     <div className="ai-wrap" ref={box}>
-      <button type="button" className={`ai-status ${tone}`} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span className="status-dot" />
-        {label}
-        {failed > 0 && <span className="ai-fail">FAIL {failed}</span>}
+      <button type="button" className={`engine-badge${ok && !paused ? '' : ' bad'}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} title={errorText || engine}>
+        <span className="engine-name">{engine}</span>
+        <span className="engine-state">
+          {stateText}
+          {failed > 0 && ` · FAIL ${failed}`}
+        </span>
+        {errorText && <span className="engine-error">{errorText}</span>}
       </button>
       {open && ai && (
         <div className="popover">
-          <div className="eyebrow">{ai.model.toLowerCase().includes('gemini') ? 'AI · GEMINI (온라인)' : 'AI VISION / LOCAL'}</div>
+          <div className="eyebrow">{engine}</div>
           <h4>{ai.model}</h4>
           <p>
-            {paused ? `${data?.queue.pausedBecause ?? ''} — Ollama 가 다시 켜지면 10초 안에 저절로 이어서 분석합니다.` : ai.message}
+            {paused ? `${data?.queue.pausedBecause ?? ''} — 엔진이 다시 연결되면 10초 안에 저절로 이어서 분석합니다.` : ai.message}
           </p>
           {data && (
             <div className="meta-row">

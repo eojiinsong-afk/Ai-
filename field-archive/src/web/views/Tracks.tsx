@@ -145,7 +145,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
 }
 
 /** 레코드 머리줄: 제목·연월 고치기, 분야(바꾸면 다시 분석 확인), 사진 더하기, 다시 분석, 지우기, 진행 막대, 올리기 현황 */
-function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
+export function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
   const qc = useQueryClient();
   const { book, photos } = data;
   const id = book.id;

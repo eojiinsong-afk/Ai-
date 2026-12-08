@@ -1,21 +1,26 @@
 /**
- * PDF 글꼴 — 화면과 같은 Orbitron · IBM Plex Mono · IBM Plex Sans KR (모두 node_modules 안, 따로 설치 없음).
- * 한글 글꼴은 2.5MB 라서 그 PDF 에 실제로 쓰는 글자만 HarfBuzz 로 잘라 넣는다 (보통 수십 KB).
- * (pdf-lib 자체의 잘라 넣기는 큰 한글 글꼴에서 글자가 깨져서 한글만 HarfBuzz 로 자르고,
- *  작은 영문 글꼴은 pdf-lib 가 직접 잘라 넣는다 — @fontsource 의 Plex Mono 는 pdf-lib 가 읽지 못해서 IBM 공식 파일을 쓴다)
+ * PDF 글꼴 — 12단계: Noto Sans KR (한글) + Jost (Futura 계열 기하 산세리프, 영문·숫자).
+ * 둘 다 node_modules/@expo-google-fonts 안의 TTF (따로 설치 없음).
+ * 한글 글꼴은 6MB 라서 그 PDF 에 실제로 쓰는 글자만 HarfBuzz 로 잘라 넣는다 (보통 수십 KB).
+ * 작은 영문 글꼴은 pdf-lib 가 직접 잘라 넣는다.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import subsetFont from 'subset-font';
 import { PROJECT_ROOT } from '../config';
 
-const NM = path.join(PROJECT_ROOT, 'node_modules');
+const NM = path.join(PROJECT_ROOT, 'node_modules', '@expo-google-fonts');
 export const FONT_FILES = {
-  display: path.join(NM, '@fontsource/orbitron/files/orbitron-latin-700-normal.woff'),
-  mono: path.join(NM, '@ibm/plex-mono/fonts/complete/woff/IBMPlexMono-Regular.woff'),
-  monoBold: path.join(NM, '@ibm/plex-mono/fonts/complete/woff/IBMPlexMono-Medium.woff'),
-  kr: path.join(NM, '@ibm/plex-sans-kr/fonts/complete/woff/hinted/IBMPlexSansKR-Regular.woff'),
-  krBold: path.join(NM, '@ibm/plex-sans-kr/fonts/complete/woff/hinted/IBMPlexSansKR-Medium.woff'),
+  /** Jost 400 — 영문·숫자 본문 */
+  sans: path.join(NM, 'jost/400Regular/Jost_400Regular.ttf'),
+  /** Jost 500 */
+  sansMed: path.join(NM, 'jost/500Medium/Jost_500Medium.ttf'),
+  /** Jost 700 — 청구기호·제목 */
+  sansBold: path.join(NM, 'jost/700Bold/Jost_700Bold.ttf'),
+  /** Noto Sans KR 400 */
+  kr: path.join(NM, 'noto-sans-kr/400Regular/NotoSansKR_400Regular.ttf'),
+  /** Noto Sans KR 700 */
+  krBold: path.join(NM, 'noto-sans-kr/700Bold/NotoSansKR_700Bold.ttf'),
 } as const;
 export type FontRole = keyof typeof FONT_FILES;
 
@@ -27,7 +32,7 @@ const read = (role: FontRole) => {
 };
 
 /** 늘 쓰는 글자 (영문·숫자·기호) — 데이터에 없어도 라벨에 쓰인다 */
-const BASE = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('') + '°′″·—–…↗▸×';
+const BASE = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('') + '©°′″·—–…↗▸×#';
 
 const HARFBUZZ: ReadonlySet<FontRole> = new Set(['kr', 'krBold']);
 

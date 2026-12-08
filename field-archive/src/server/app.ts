@@ -18,6 +18,7 @@ import type { AppContext } from './routes/context';
 import { UserError } from './routes/context';
 import { photoRoutes } from './routes/photos';
 import { systemRoutes } from './routes/system';
+import { trainingRoutes } from './routes/training';
 
 export const WEB_DIST = path.join(PROJECT_ROOT, 'web-dist');
 /** 한 장 최대 크기 (RAW·큰 HEIC 대비) */
@@ -61,6 +62,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   photoRoutes(app, ctx);
   exportRoutes(app, ctx, opts.reveal);
   archiveRoutes(app, ctx);
+  trainingRoutes(app, ctx);
 
   // 저장된 사진·썸네일 (data 폴더 밖은 열 수 없음)
   for (const sub of ['images', 'thumbs', 'audio'] as const) {

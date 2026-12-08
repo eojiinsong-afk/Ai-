@@ -1,5 +1,6 @@
 /** 전체 창구: 상태·AI 예열·실패 재시도·검색·태그·단어장·실시간 소식 */
 import type { FastifyInstance } from 'fastify';
+import { engineInfo } from '../ai';
 import { countByStatus, promoteExtraTag } from '../db/repo/photos';
 import { searchPhotos, tagCounts } from '../db/repo/search';
 import { retryFailed } from '../queue/retry';
@@ -29,8 +30,22 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
     };
   });
 
-  /** 화면이 쓰는 설정 (카카오 지도 JavaScript 키 — 브라우저용 키라 화면에 넘겨도 된다. 등록한 사이트 주소에서만 동작) */
-  app.get('/api/config', async () => ({ kakaoJsKey: ctx.config.kakao.jsKey || null }));
+  /**
+   * 화면이 쓰는 설정 — 카카오 지도 JavaScript 키(브라우저용 키라 화면에 넘겨도 된다. 등록한 사이트 주소에서만 동작)와 분석 엔진.
+   * aiReady: 엔진이 응답할 수 있는 상태인지 (Gemini 는 키가 있으면 준비됨, Ollama 는 실제로 물어본다)
+   */
+  app.get('/api/config', async () => {
+    const engine = engineInfo(ctx.config);
+    const st = await provider.status().catch((err: Error) => ({ state: 'error' as const, message: err.message }));
+    return {
+      kakaoJsKey: ctx.config.kakao.jsKey || '',
+      aiProvider: engine.provider,
+      aiModel: engine.model,
+      aiReady: st.state === 'ready' || st.state === 'loaded',
+      aiMessage: st.message,
+      engineLabel: engine.label,
+    };
+  });
 
   app.post('/api/ai/warmup', async () => ({ ms: await provider.warmup() }));
 

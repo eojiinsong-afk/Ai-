@@ -1,4 +1,3 @@
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -75,6 +74,9 @@ export function isCloudModel(model: string): boolean {
   return /(^|[:\-])cloud($|[\-:])/i.test(model.trim());
 }
 
+/** GEMINI_MODEL 을 비워 두면 쓰는 모델 */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 const envSchema = z.object({
   HOST: str('127.0.0.1'),
   PORT: int(4310, 1, 65535),
@@ -108,14 +110,15 @@ const envSchema = z.object({
   PAIRING_WINDOW_SEC: int(120, 1, 3600),
 
   VITE_KAKAO_JS_KEY: str(''),
+  /** 예전 이름 (VITE_ 없이 적은 경우도 받는다) */
+  KAKAO_JS_KEY: str(''),
   KAKAO_REST_KEY: str(''),
   PDF_AUTHOR: str('Eojin SONG'),
   GEMINI_API_KEY: str(''),
-  GEMINI_MODEL: str('gemini-2.5-flash'),
+  GEMINI_MODEL: str(DEFAULT_GEMINI_MODEL),
   GEMINI_BASE_URL: str('https://generativelanguage.googleapis.com'),
-  /** AirDrop 접수: 받은 파일이 들어오는 폴더 (비우면 ~/Downloads) */
-  INTAKE_DIR: str(''),
-  INTAKE_MINUTES: int(10, 1, 1440),
+  /** Gemini 로 보내는 사진의 긴 변 (건축 디테일을 읽도록 1280px) */
+  GEMINI_MAX_PX: int(1280, 512, 3072),
 });
 
 export type RawEnv = z.output<typeof envSchema>;
@@ -152,8 +155,7 @@ export interface AppConfig {
   };
   pairingWindowSec: number;
   /** GEMINI_API_KEY 가 있으면 Ollama 대신 Gemini 를 쓴다 */
-  gemini: { apiKey: string; model: string; baseUrl: string };
-  intake: { dir: string; minutes: number };
+  gemini: { apiKey: string; model: string; baseUrl: string; maxPx: number };
   kakao: { jsKey: string; restKey: string };
   pdfAuthor: string;
 }
@@ -200,9 +202,8 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
       heicDecoder: e.HEIC_DECODER,
     },
     pairingWindowSec: e.PAIRING_WINDOW_SEC,
-    gemini: { apiKey: e.GEMINI_API_KEY.trim(), model: e.GEMINI_MODEL.trim() || 'gemini-2.5-flash', baseUrl: e.GEMINI_BASE_URL.replace(/\/+$/, '') },
-    intake: { dir: e.INTAKE_DIR ? path.resolve(e.INTAKE_DIR.replace(/^~(?=$|\/)/, os.homedir())) : path.join(os.homedir(), 'Downloads'), minutes: e.INTAKE_MINUTES },
-    kakao: { jsKey: e.VITE_KAKAO_JS_KEY, restKey: e.KAKAO_REST_KEY },
+    gemini: { apiKey: e.GEMINI_API_KEY.trim(), model: e.GEMINI_MODEL.trim() || DEFAULT_GEMINI_MODEL, baseUrl: e.GEMINI_BASE_URL.replace(/\/+$/, ''), maxPx: e.GEMINI_MAX_PX },
+    kakao: { jsKey: e.VITE_KAKAO_JS_KEY || e.KAKAO_JS_KEY, restKey: e.KAKAO_REST_KEY },
     pdfAuthor: e.PDF_AUTHOR,
   };
 }

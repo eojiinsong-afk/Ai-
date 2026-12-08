@@ -4,7 +4,8 @@
  * Ctrl+C 로 끄면 분석 중이던 사진은 대기로 돌려 두고 안전하게 닫는다.
  */
 import { spawn } from 'node:child_process';
-import { analyzeOptionsFrom, createProvider } from './ai';
+import { analyzeOptionsFrom, createProvider, engineInfo } from './ai';
+import { trainingSystemText } from './archivist/training';
 import { buildApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import { ensureDataDir } from './data-dir';
@@ -31,7 +32,7 @@ async function main() {
     dataDir: config.dataDir,
     vocab: () => vocabStore.vocabulary,
     provider,
-    analyzeOptions: analyzeOptionsFrom(config),
+    analyzeOptions: { ...analyzeOptionsFrom(config), extraSystem: () => trainingSystemText(db, 'photo') },
     pairingWindowSec: config.pairingWindowSec,
   });
 
@@ -46,7 +47,10 @@ async function main() {
     }
     throw err;
   }
-  console.log(`\n📚 ARCHIVIST · 건축답사 마이크로필름 서고가 켜졌습니다 → ${url}\n   끄려면 이 창에서 Ctrl+C\n`);
+  const engine = engineInfo(config);
+  console.log(`\n📚 ARCHIVIST · 건축답사 마이크로필름 서고가 켜졌습니다 → ${url}\n   끄려면 이 창에서 Ctrl+C`);
+  console.log(`   ${engine.label}${engine.provider === 'gemini' ? ` (사진 긴 변 ${config.gemini.maxPx}px · 사진·음성이 Google 로 전송됨)` : ' (GEMINI_API_KEY 없음 → 이 컴퓨터의 Ollama)'}`);
+  console.log(`   카카오 지도 키: ${config.kakao.jsKey ? `있음 (${config.kakao.jsKey.slice(0, 4)}…)` : '없음 — .env 의 VITE_KAKAO_JS_KEY'}\n`);
 
   queue.start();
   if (config.ai.warmupOnStart) {

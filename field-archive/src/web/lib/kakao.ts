@@ -17,6 +17,7 @@ export interface KBounds {
   extend(p: KLatLng): void;
 }
 export interface KMap {
+  setCursor?(cursor: string): void;
   getLevel(): number;
   setLevel(level: number, opts?: { animate?: boolean | { duration: number } }): void;
   setBounds(b: KBounds, top?: number, right?: number, bottom?: number, left?: number): void;
@@ -25,12 +26,37 @@ export interface KMap {
   relayout(): void;
   getProjection(): { containerPointFromCoords(p: KLatLng): KPoint };
 }
+export interface KSize {
+  width: number;
+  height: number;
+}
+export interface KMarkerImage {
+  readonly __image?: true;
+}
+export interface KMarker {
+  setMap(map: KMap | null): void;
+  setImage(image: KMarkerImage): void;
+  setPosition(p: KLatLng): void;
+  setZIndex(z: number): void;
+  setTitle(t: string): void;
+}
+/** 지도 클릭 이벤트 */
+export interface KMouseEvent {
+  latLng: KLatLng;
+}
 export interface KakaoMaps {
   load(cb: () => void): void;
   Map: new (el: HTMLElement, opts: { center: KLatLng; level: number }) => KMap;
   LatLng: new (lat: number, lng: number) => KLatLng;
   LatLngBounds: new () => KBounds;
-  event: { addListener(target: unknown, type: string, fn: () => void): void; removeListener(target: unknown, type: string, fn: () => void): void };
+  Size: new (width: number, height: number) => KSize;
+  Point: new (x: number, y: number) => KPoint;
+  MarkerImage: new (src: string, size: KSize, opts?: { offset?: KPoint }) => KMarkerImage;
+  Marker: new (opts: { position: KLatLng; map?: KMap; image?: KMarkerImage; title?: string; clickable?: boolean; zIndex?: number }) => KMarker;
+  event: {
+    addListener(target: unknown, type: string, fn: (e?: KMouseEvent) => void): void;
+    removeListener(target: unknown, type: string, fn: (e?: KMouseEvent) => void): void;
+  };
   services: {
     Geocoder: new () => {
       addressSearch?(query: string, cb: (result: Array<{ address_name: string; x: string; y: string }>, status: string) => void): void;

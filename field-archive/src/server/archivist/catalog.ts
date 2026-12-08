@@ -8,9 +8,15 @@
 
 export const CLASS_PREFIX = '540';
 
-/** 2~4글자 한글 분류명으로 다듬는다. 기존 분류와 같거나 서로 포함되면 기존 것을 쓴다 */
-export function normalizeClassName(raw: string, existing: readonly string[] = []): string {
+/**
+ * 2~4글자 한글 분류명으로 다듬는다. 기존 분류와 같거나 서로 포함되면 기존 것을 쓴다.
+ * AI 훈련 사전의 건축 프로그램 이름(청소년센터·버스터미널처럼 5글자 이상)은 그대로 둔다.
+ */
+export function normalizeClassName(raw: string, existing: readonly string[] = [], programs: readonly string[] = []): string {
   const hangul = (raw ?? '').replace(/^540\.?/, '').replace(/[^가-힣]/g, '');
+  if (existing.includes(hangul)) return hangul;
+  const program = programs.map((p) => p.replace(/[^가-힣]/g, '')).find((p) => p === hangul);
+  if (program && program.length >= 2) return program;
   const name = hangul.slice(0, 4);
   if (name.length < 2) return '기타';
   if (existing.includes(name)) return name;
@@ -61,12 +67,14 @@ export interface DossierPromptInput {
   plates: PlateInput[];
   classes: string[];
   corrections: Correction[];
+  /** AI 훈련 패널의 규칙·금지어·어휘 사전·고정 예시 (지시문 뒤에 붙는다) */
+  training?: string;
 }
 
 export const DOSSIER_SCHEMA = {
   type: 'object',
   properties: {
-    className: { type: 'string', description: '2~4글자 한글 공간 유형 분류명 (예: 시장, 현대, 한옥, 공장, 교회)' },
+    className: { type: 'string', description: '문헌철 전체의 핵심 건축 프로그램 한국어 이름 (예: 시장, 도서관, 수영장, 공원, 지하철, 현대)' },
     title: { type: 'string', description: '문헌명(대상지 이름)' },
     location: { type: 'string', description: '소재지 (메모·음성에 언급된 경우만)' },
     structure: { type: 'string', description: '구조·물성' },
@@ -93,10 +101,11 @@ export function buildDossierPrompt(i: DossierPromptInput): { system: string; use
     '규칙:',
     '- 모든 글은 한국어. 짧고 건조한 서지 문체(명사형 종결, 예: "1층 셔터 개조 흔적").',
     '- 메모·음성·사진에서 확인되지 않는 내용은 추측하지 말고 빈 글자("")나 빈 목록으로 둔다.',
-    '- className 은 2~4글자 한글. 기존 분류와 같은 유형이면 기존 분류명을 그대로 쓴다. 정말 새로운 공간 유형일 때만 새 이름을 만든다.',
+    '- className 은 문헌철 전체의 핵심 건축 프로그램(예: 시장, 도서관, 수영장, 공원, 지하철)을 한국어로. 청구기호 540.[프로그램]-YYMM-01 에 쓰인다. 기존 분류와 같은 유형이면 기존 분류명을 그대로 쓴다.',
     '- abstract 는 정확히 3줄: ① 대상·성격 ② 물성·변형 ③ 채집 요소.',
-    '- plates: 사진마다 하나. 메모에 나온 디테일(예: "특이한 난간", "1층 셔터 개조")을 가장 어울리는 사진에 붙인다. caption 은 20자 안팎 한 줄, details 는 그 사진에 해당하는 채집 요소 0~4개.',
+    '- plates: 사진마다 하나. 메모·음성에 나온 디테일(예: "철파이프로 용접한 난간", "1층 셔터 개조")은 사전 단어보다 먼저, 가장 어울리는 사진의 caption·details 에 그대로 쓴다. caption 은 20자 안팎 한 줄, details 는 건축 프로그램 + 재료·구조·공간·변형 흔적을 조합한 구체적 키워드 2~4개.',
     '- JSON 하나만 답한다.',
+    ...(i.training ? ['', i.training] : []),
   ].join('\n');
   const lines: string[] = [];
   lines.push(`[문헌철] ${i.title}${i.visitYm ? ` / 답사 ${i.visitYm}` : ''}`);

@@ -69,13 +69,18 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
     case 'demo-reset':
       reloadAfterDemoReset(e.stoppedAnalysis ? DEMO_NOTICE_STOPPED : undefined);
       return;
+    case 'training-changed':
+      void qc.invalidateQueries({ queryKey: ['training'] });
+      return;
     case 'books-changed':
+      void qc.invalidateQueries({ queryKey: ['places'] });
       void qc.invalidateQueries({ queryKey: ['books'] });
       void qc.invalidateQueries({ queryKey: ['catalog'] });
       void qc.invalidateQueries({ queryKey: ['book'] });
       return;
     case 'dossier':
       useCatalog.getState().setRunning(e.bookId, false);
+      void qc.invalidateQueries({ queryKey: ['places'] });
       void qc.invalidateQueries({ queryKey: ['books'] });
       void qc.invalidateQueries({ queryKey: ['book', e.bookId] });
       void qc.invalidateQueries({ queryKey: ['catalog'] });

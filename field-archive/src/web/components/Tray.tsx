@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { groupByRecord, planPages } from '../../server/export/layout';
 import { api, fileUrl, ledgerUrl } from '../lib/api';
 import { useBooks } from '../lib/queries';
 import { pad } from '../lib/records';
@@ -79,15 +78,14 @@ export function Tray() {
   );
 }
 
-function TrayPanel({ title, titles }: { title: string; titles: Map<string, { title: string; visitYm: string | null }> }) {
+export function TrayPanel({ title, titles }: { title: string; titles: Map<string, { title: string; visitYm: string | null }> }) {
   const entries = useTray((s) => s.entries);
   const keywords = useTray((s) => s.keywords);
   const customTitle = useTray((s) => s.customTitle);
-  const perPage = useTray((s) => s.perPage);
-  const theme = useTray((s) => s.theme);
   const t = useTray.getState();
   const groups = groupEntries(entries);
-  const pages = planPages(groupByRecord(entries), perPage).length;
+  // 12단계 PDF: 요약 1쪽(문헌철이 많으면 더) + 한 쪽에 2장 + 필름 시트(40칸)
+  const pages = entries.length ? Math.ceil(groups.length / 6) + Math.ceil(entries.length / 2) + Math.ceil(entries.length / 40) : 0;
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const dragBook = entries.find((e) => e.id === dragId)?.bookId;
@@ -115,29 +113,9 @@ function TrayPanel({ title, titles }: { title: string; titles: Map<string, { tit
             ))}
           </div>
         </div>
-        <div className="tray-field">
-          <span className="meta-key">LAYOUT</span>
-          <div className="view-switch" role="radiogroup" aria-label="한 페이지에 몇 장">
-            {([1, 2, 4] as const).map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={perPage === n} className={perPage === n ? 'active' : ''} onClick={() => t.setPerPage(n)}>
-                {n} / PAGE
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="tray-field">
-          <span className="meta-key">PAPER</span>
-          <div className="view-switch" role="radiogroup" aria-label="종이">
-            {(['light', 'dark'] as const).map((th) => (
-              <button key={th} type="button" role="radio" aria-checked={theme === th} className={theme === th ? 'active' : ''} onClick={() => t.setTheme(th)}>
-                {th.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
         <div className="tray-estimate">
-          A4 / ≈ {pad(pages, 2)} PAGES
-          <small>{groups.length > 1 ? '표지 · 차례 · 서지 카드 · 도판' : '표지 → 서지 카드 → 도판'}</small>
+          A4 세로 · 흑백 / ≈ {pad(pages, 2)} 쪽
+          <small>요약 → 도판 2장씩 (라벨 상자 · © 2026 EOJIN) → 필름 시트</small>
         </div>
       </div>
 
@@ -211,7 +189,7 @@ function TrayPanel({ title, titles }: { title: string; titles: Map<string, { tit
 }
 
 /** 다 만들었을 때: AirDrop·공유 / Finder 에서 보기 / PDF 열기 */
-function PdfReady() {
+export function PdfReady() {
   const done = useTray((s) => s.done)!;
   const [busy, setBusy] = useState(false);
   const close = () => useTray.getState().closeDone();

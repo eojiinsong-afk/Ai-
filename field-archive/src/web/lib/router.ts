@@ -1,21 +1,8 @@
-/**
- * 아주 작은 주소 관리
- *  #/            01 TABLE  (프로젝트 사진 더미 테이블)
- *  #/books/<id>  02 SCANS  (그 프로젝트의 사진)
- *  #/tracks      02 SCANS  (모든 사진 · 검색 결과)
- *  #/map         03 MAP
- */
+/** 주소 관리 (브라우저 쪽). 순수 계산은 routes.ts */
 import { useSyncExternalStore } from 'react';
+import { hrefOf, parse, type Route } from './routes';
 
-export type Route = { name: 'library' } | { name: 'book'; id: string } | { name: 'tracks' } | { name: 'map' };
-
-export function parse(hash: string): Route {
-  const m = /^#\/books\/([^/?#]+)/.exec(hash);
-  if (m) return { name: 'book', id: decodeURIComponent(m[1]!) };
-  if (/^#\/tracks\b/.test(hash)) return { name: 'tracks' };
-  if (/^#\/map\b/.test(hash)) return { name: 'map' };
-  return { name: 'library' };
-}
+export { hrefOf, parse, sectionOf, type Route, type Section } from './routes';
 
 // 화면이 바뀌면 맨 위부터 (링크로 옮겨 가도)
 if (typeof window !== 'undefined') window.addEventListener('hashchange', () => window.scrollTo({ top: 0 }));
@@ -30,8 +17,6 @@ export function useRoute(): Route {
   return parse(hash);
 }
 
-export const hrefOf = (route: Route) =>
-  route.name === 'book' ? `#/books/${encodeURIComponent(route.id)}` : route.name === 'tracks' ? '#/tracks' : route.name === 'map' ? '#/map' : '#/';
 
 export function go(route: Route) {
   if (window.location.hash !== hrefOf(route)) window.location.hash = hrefOf(route);

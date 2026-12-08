@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { api, AUDIO_EXT, type Book, fileUrl, ledgerUrl } from '../lib/api';
+import { api, type Book, fileUrl, ledgerUrl } from '../lib/api';
+import { GeoInput } from './GeoInput';
+import { type Recording, Recorder } from './Recorder';
 import { useCatalog } from '../lib/catalog-store';
 import { showError, useUi } from '../lib/store';
 
@@ -13,7 +15,7 @@ export function BibCard({ book }: { book: Book }) {
   const running = useCatalog((s) => !!s.running[book.id]) || book.dossierStatus === 'processing';
   const [memo, setMemo] = useState(book.memo);
   const saved = useRef(book.memo);
-  const audioInput = useRef<HTMLInputElement>(null);
+  const [sending, setSending] = useState(false);
   useEffect(() => {
     setMemo(book.memo);
     saved.current = book.memo;
@@ -45,13 +47,25 @@ export function BibCard({ book }: { book: Book }) {
       showError(err);
     }
   };
-  const attach = async (f: File | undefined) => {
-    if (!f) return;
-    if (!AUDIO_EXT.test(f.name)) return useUi.getState().toast('음성은 .m4a · .mp3 · .wav 만 받습니다', 'error');
+  /** 녹음이 끝나면 바로 이 문헌철에 붙인다 (예전 음성은 바뀜) */
+  const attach = async (r: Recording) => {
+    setSending(true);
     try {
-      await api.uploadAudio(book.id, f);
+      await api.uploadRecording(book.id, r.blob, r.mime);
       refresh();
-      useUi.getState().toast(`음성 메모 '${f.name}' 접수`);
+      useUi.getState().toast(`녹음 ${Math.round(r.seconds)}초 접수 (${r.mime}) — [통합 분석] 을 누르면 사진과 함께 AI 에게 보냅니다`);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSending(false);
+    }
+  };
+  const saveGeo = async (body: { lat: number; lng: number } | { clear: true }) => {
+    try {
+      await api.setGeo(book.id, body);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ['places'] });
+      useUi.getState().toast('clear' in body ? '좌표를 지웠습니다 (사진 GPS 로 돌아감)' : `좌표 저장 — ${body.lat.toFixed(5)}, ${body.lng.toFixed(5)} (지도에 바로 찍힘)`);
     } catch (err) {
       showError(err);
     }
@@ -104,22 +118,20 @@ export function BibCard({ book }: { book: Book }) {
         <textarea value={memo} rows={3} placeholder="현장에서 적은 메모 (디테일 이름을 적어 두면 도판 캡션에 자동으로 맞춰 붙습니다)" onChange={(e) => setMemo(e.target.value)} onBlur={() => void saveMemo()} />
       </label>
       <div className="bib-audio">
-        {book.audioKey ? (
-          <>
+        <span className="bib-label">녹음</span>
+        {book.audioKey && (
+          <div className="bib-audio-now">
             <audio controls preload="none" src={fileUrl(book.audioKey)} />
-            <button type="button" className="mini-btn" onClick={() => void api.removeAudio(book.id).then(refresh, showError)} title="음성 메모 떼기">
-              ×
+            <button type="button" className="text-btn" onClick={() => void api.removeAudio(book.id).then(refresh, showError)} title="녹음 떼기">
+              떼기
             </button>
-          </>
-        ) : (
-          <button type="button" className="action-btn" onClick={() => audioInput.current?.click()}>
-            ♪ 음성 메모 붙이기
-          </button>
+          </div>
         )}
-        <input ref={audioInput} type="file" hidden accept=".m4a,.mp3,.wav,.aac,audio/*" onChange={(e) => {
-          void attach(e.target.files?.[0]);
-          e.target.value = '';
-        }} />
+        <Recorder busy={sending} keepPlayback={false} onRecorded={(r) => void attach(r)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} />
+      </div>
+      <div className="bib-geo">
+        <span className="bib-label">좌표</span>
+        <GeoInput value={book.geo} onSave={(ll) => saveGeo(ll)} onClear={book.geo ? () => saveGeo({ clear: true }) : undefined} mapHref={`#/map?pick=${encodeURIComponent(book.id)}`} />
       </div>
       <div className="bib-actions">
         <button type="button" className="action-btn signal-btn" onClick={() => void analyze()} disabled={running}>
