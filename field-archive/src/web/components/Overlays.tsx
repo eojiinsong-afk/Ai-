@@ -1,10 +1,15 @@
 import { useEffect } from 'react';
 import { useUi } from '../lib/store';
+import { ClassStamp } from './Catalog';
+import { ScanCompleteBanner } from './ScanMonitor';
 
 export function Toasts() {
   const toasts = useUi((s) => s.toasts);
   return (
+    // 모든 알림(스캔 완료 · 신규 분류 등재 · 일반 알림)을 왼쪽 아래 한 줄기로 쌓는다 — 패널·버튼을 가리지 않게
     <div className="toasts" role="status" aria-live="polite">
+      <ScanCompleteBanner />
+      <ClassStamp />
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.kind}`}>
           {t.text}

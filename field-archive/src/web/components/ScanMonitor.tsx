@@ -117,7 +117,7 @@ export function ScanCompleteBanner() {
   if (!banner) return null;
   const text = summaryText(banner);
   return (
-    <div key={banner.at} className={`scan-banner${banner.failed ? ' warn' : ''}`} role="status" aria-live="assertive">
+    <div key={banner.at} className={`scan-banner${banner.failed ? ' warn' : ''}`}>
       <span className="scan-banner-mark" aria-hidden="true">
         ✓
       </span>

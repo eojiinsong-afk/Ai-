@@ -191,7 +191,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
         <span className="eyebrow">{book?.callNumber ?? `문헌철 / ${recordNo ?? '···'}`}</span>
       </div>
 
-      <div className={`dossier-visual${st === 'processing' ? ' scanning' : ''}`}>
+      <div className={`dossier-visual reader-screen${st === 'processing' ? ' scanning' : ''}`}>
         <img src={fileUrl(photo.objectKey)} alt={photo.title || photo.filename} />
         <div className="viewfinder" aria-hidden="true">
           <i />
@@ -227,6 +227,19 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
           onSave={(title) => act(() => api.updatePhoto(id, { title }))}
         />
       </div>
+
+      {book?.dossier?.abstract.length ? (
+        <section className="reader-abstract" aria-label="3줄 초록">
+          <span className="reader-kicker">
+            {book.callNumber ?? '540.미분류'} · 3줄 초록
+          </span>
+          <ol>
+            {book.dossier.abstract.slice(0, 3).map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
       <PlateSection photo={photo} book={book} index={index} onChange={apply} />
 

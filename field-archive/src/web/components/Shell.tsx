@@ -7,7 +7,6 @@ import { go, hrefOf, type Route, useRoute } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useLaser } from './Laser';
 import { useAudio } from '../lib/sound';
-import { useLayoutMode } from '../lib/layout-mode';
 
 const TABS = [
   { no: '01', label: '서고함', route: { name: 'library' } },
@@ -15,7 +14,7 @@ const TABS = [
   { no: '03', label: '소재지', route: { name: 'map' } },
 ] as const satisfies ReadonlyArray<{ no: string; label: string; route: Route }>;
 
-/** 위쪽 고정 바: 브랜드 / 01 TABLE · 02 SCANS · 03 MAP / 검색 · AI 상태 · 진행 막대 · PILE|GRID · LASER · 소리 */
+/** 위쪽 고정 바: 브랜드 / 01 서고함 · 02 기록목록 · 03 소재지 / 검색 · AI 상태 · 진행 막대 · LASER · 소리 */
 export function TopBar() {
   const route = useRoute();
   const current = route.name === 'book' ? 'tracks' : route.name;
@@ -78,7 +77,6 @@ export function TopBar() {
           <AiStatus />
           <AnalysisStatus />
         </div>
-        <LayoutSwitch />
         <button className="laser-toggle" type="button" aria-pressed={laser.on} onClick={laser.toggle} title={laser.on ? "레이저 조준선 끄기" : "레이저 조준선 켜기"} aria-label={laser.on ? "LASER ON" : "LASER OFF"}>
           <span className="switch-dot" />
           <span>{laser.on ? 'LASER ON' : 'LASER OFF'}</span>
@@ -109,26 +107,6 @@ function AudioControls() {
       <button type="button" className={bgm ? 'on' : ''} aria-pressed={bgm} onClick={toggleBgm} title={bgm ? '배경음 끄기' : '배경음 켜기 (미니멀 테크노)'}>
         BGM
       </button>
-    </div>
-  );
-}
-
-/** 전역 PILE | GRID 스위치 — 테이블·스캔 화면 모두 이것 하나로. 이 기기에 기억 */
-function LayoutSwitch() {
-  const mode = useLayoutMode((s) => s.mode);
-  const setMode = useLayoutMode((s) => s.setMode);
-  return (
-    <div className="layout-switch" role="radiogroup" aria-label="사진 배치 (PILE 더미 / GRID 격자)">
-      {(
-        [
-          ['pile', 'PILE'],
-          ['grid', 'GRID'],
-        ] as const
-      ).map(([m, label]) => (
-        <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)} title={m === 'pile' ? '사진 더미로 보기' : '격자로 보기'}>
-          {label}
-        </button>
-      ))}
     </div>
   );
 }

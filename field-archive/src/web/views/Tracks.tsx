@@ -1,22 +1,17 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dossier } from '../components/Dossier';
-import { TrackCard, UploadCard } from '../components/PhotoCard';
-import { PhotoPile } from '../components/PhotoPile';
+import { ContactSheet } from '../components/Fiche';
 import { ScanMonitor } from '../components/ScanMonitor';
 import { api, type Book, type BookDetail, type Domain, type Photo, ledgerUrl } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
 import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
 import { inClass, useCatalog } from '../lib/catalog-store';
-import { filterTracks, groupTracksByRecord, kindLabel, pad, type TrackFilter, type TrackView } from '../lib/records';
-import { useLayoutMode } from '../lib/layout-mode';
-import { readPref, safeStorage } from '../lib/prefs';
+import { filterTracks, groupTracksByRecord, pad, type TrackFilter } from '../lib/records';
 import { go } from '../lib/router';
 import { searchActive, showError, useUi } from '../lib/store';
 import { useTray } from '../lib/tray-store';
 import { useUploads } from '../lib/uploads';
-
-const VIEW_KEY = 'far.tracks.view';
 
 const FILTERS: Array<[TrackFilter, string]> = [
   ['all', 'ALL'],
@@ -25,7 +20,7 @@ const FILTERS: Array<[TrackFilter, string]> = [
   ['analysis', 'ANALYZING'],
 ];
 
-/** 02 SCANS — 프로젝트 하나(#/books/id)의 사진, 또는 모든 사진·검색 결과(#/tracks) */
+/** 02 기록목록 — 마이크로필름 리더: 왼쪽 밀착 시트(A1, A2 …), 오른쪽 백라이트 화면 + 서지. 문헌철 하나(#/books/id) 또는 전체·검색 결과 */
 export function Tracks({ recordId }: { recordId: string | null }) {
   const q = useUi((s) => s.q);
   const tags = useUi((s) => s.tags);
@@ -35,19 +30,6 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const searching = searchActive({ q, tags, domain });
   const [filter, setFilter] = useState<TrackFilter>('all');
   useEffect(() => setFilter('all'), [recordId]);
-  // 더미(PILE) / 격자(GRID) — 위쪽 바의 전역 스위치를 따른다
-  const layout = useLayoutMode((s) => s.mode);
-  // 전체 보기 / 폴더(레코드)별 보기 — 여러 레코드가 섞인 목록에서만
-  const [view, setViewState] = useState<TrackView>(() => readPref(VIEW_KEY, ['all', 'folder'], 'all'));
-  const setView = (v: TrackView) => {
-    try {
-      safeStorage()?.setItem(VIEW_KEY, v);
-    } catch {
-      /* 이번 화면에서만 */
-    }
-    setViewState(v);
-  };
-
   const numbers = useRecordNumbers();
   const { data: booksData } = useBooks();
   const books = useMemo(() => new Map((booksData?.books ?? []).map((b) => [b.id, b])), [booksData]);
@@ -65,7 +47,6 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const recordDomainOf = (p: Photo): Domain | null => books.get(p.bookId)?.category ?? null;
   const cls = useCatalog((st) => st.filter);
   const list = filterTracks(source, filter, recordDomainOf).filter((p) => recordId || inClass(cls, books.get(p.bookId)?.className));
-  const paired = useMemo(() => new Set((bookQ.data?.pairs ?? []).map((p) => p.artworkId)), [bookQ.data]);
 
   // 고른 사진이 목록에 없으면 첫 사진을 고른다 (시안처럼 조사서는 늘 무언가를 보여 준다)
   const ids = list.map((p) => p.id).join(',');
@@ -93,10 +74,18 @@ export function Tracks({ recordId }: { recordId: string | null }) {
 
   const record = bookQ.data?.book ?? null;
   const recordNo = recordId ? (numbers.get(recordId) ?? null) : null;
-  const selectedIndex = list.findIndex((p) => p.id === openPhotoId);
+  const selectedIndex = (() => {
+    const g = (recordId ? [{ items: list }] : groupTracksByRecord(list, (id) => numbers.get(id) ?? '~').map((x) => ({ items: x.items.map((y) => y.track) }))).find((x) => x.items.some((p) => p.id === openPhotoId));
+    return g ? g.items.findIndex((p) => p.id === openPhotoId) : -1;
+  })();
   const selectedPhoto = source.find((p) => p.id === openPhotoId);
   const selectedRecordNo = selectedPhoto ? (numbers.get(selectedPhoto.bookId) ?? null) : recordNo;
-  const byFolder = !recordId && view === 'folder';
+  // 문헌철마다 밀착 시트 한 장 (문헌철 화면이면 그 한 장)
+  const sheets = recordId
+    ? list.length || activeUploads.length
+      ? [{ bookId: recordId, items: list }]
+      : []
+    : groupTracksByRecord(list, (id) => numbers.get(id) ?? '~').map((g) => ({ bookId: g.bookId, items: g.items.map((x) => x.track) }));
   const loading = searching ? searchQ.isLoading : recordId ? bookQ.isLoading : allQ.isLoading;
 
   return (
@@ -120,79 +109,31 @@ export function Tracks({ recordId }: { recordId: string | null }) {
               ))}
             </div>
           </div>
-          {!recordId && (
-            <div className="view-toggle" role="radiogroup" aria-label="View">
-              <span className="view-toggle-label">VIEW</span>
-              {(
-                [
-                  ['all', 'ALL VIEW'],
-                  ['folder', 'BY FOLDER'],
-                ] as const
-              ).map(([v, label]) => (
-                <button key={v} type="button" role="radio" aria-checked={view === v} className={`filter-tab${view === v ? ' active' : ''}`} onClick={() => setView(v)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {layout === 'pile' && !byFolder && (list.length > 0 || activeUploads.length > 0) ? (
-            <PhotoPile photos={list} uploads={filter === 'all' ? activeUploads : []} recordDomain={recordDomainOf} paired={paired} onSelect={select} />
-          ) : byFolder && list.length > 0 ? (
-            <div className="photo-folders" aria-label="Tracks by folder">
-              {groupTracksByRecord(list, (id) => numbers.get(id) ?? '~').map((g) => {
-                const b = books.get(g.bookId);
-                return (
-                  <section key={g.bookId} className="folder-group" aria-label={b?.title ?? 'PROJECT'}>
-                    <header className="folder-head">
-                      <span className="folder-no">{b?.callNumber ?? numbers.get(g.bookId) ?? '···'}</span>
-                      <a className="folder-title" href={`#/books/${g.bookId}`}>
-                        {b ? (b.visitYm ? `${b.visitYm}_${b.title}` : b.title) : 'PROJECT'}
-                      </a>
-                      <span className="folder-meta">
-                        {b?.className ? `540.${b.className}` : kindLabel(b?.category)} · 도판 {pad(g.items.length, 2)}
-                      </span>
-                      <i className="folder-rule" />
-                    </header>
-                    {layout === 'pile' ? (
-                      <PhotoPile photos={g.items.map((x) => x.track)} uploads={[]} recordDomain={recordDomainOf} paired={paired} onSelect={select} quiet />
-                    ) : (
-                      <div className="photo-grid">
-                        {g.items.map(({ track: p, index }) => (
-                          <TrackCard key={p.id} photo={p} index={index} recordDomain={recordDomainOf(p)} paired={paired.has(p.id)} onSelect={select} />
-                        ))}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="photo-grid" aria-label="Photographic tracks">
-              {list.map((p, i) => (
-                <TrackCard
-                  key={p.id}
-                  photo={p}
-                  index={i + 1}
-                  recordDomain={recordDomainOf(p)}
-                  recordLabel={recordId ? undefined : (numbers.get(p.bookId) ?? undefined)}
-                  paired={paired.has(p.id)}
-                  onSelect={select}
-                />
-              ))}
-              {filter === 'all' && activeUploads.map((u) => <UploadCard key={u.id} item={u} />)}
-              {!loading && list.length === 0 && activeUploads.length === 0 && (
-                <div className="track-empty">
-                  {source.length > 0
-                    ? 'NO PHOTOS MATCH THIS FILTER / RESET FILTER TO CONTINUE'
-                    : searching
-                      ? 'NO MATCH / 다른 말로 찾거나 태그 조건을 빼 보세요'
-                      : recordId
-                        ? '빈 문헌철 / 도판(사진)·음성 메모를 끌어다 놓으면 이 문헌철에 바로 들어갑니다'
-                        : 'NO PHOTOS YET / TABLE 에 답사 폴더를 끌어다 놓으세요'}
-                </div>
-              )}
-            </div>
-          )}
+          <div className="contact-stack" aria-label="마이크로피시 밀착 시트">
+            {sheets.map((g, gi) => (
+              <ContactSheet
+                key={g.bookId}
+                book={books.get(g.bookId)}
+                photos={g.items}
+                uploads={recordId && filter === 'all' ? activeUploads : []}
+                selectedId={openPhotoId}
+                onSelect={select}
+                sheetNo={gi + 1}
+                sheets={sheets.length}
+              />
+            ))}
+            {!loading && list.length === 0 && activeUploads.length === 0 && (
+              <div className="track-empty">
+                {source.length > 0
+                  ? 'NO PHOTOS MATCH THIS FILTER / RESET FILTER TO CONTINUE'
+                  : searching
+                    ? 'NO MATCH / 다른 말로 찾거나 태그 조건을 빼 보세요'
+                    : recordId
+                      ? '빈 문헌철 / 도판(사진)·음성 메모를 끌어다 놓으면 이 문헌철에 바로 들어갑니다'
+                      : '아직 도판이 없습니다 / 01 서고함에 답사 폴더를 끌어다 놓으세요'}
+              </div>
+            )}
+          </div>
         </div>
         <div ref={dossierRef} className="pane dossier-slot">
           <ScanMonitor />

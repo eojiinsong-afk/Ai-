@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LaserCursor } from './components/Laser';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
 import { SystemFooter, TopBar } from './components/Shell';
-import { ScanCompleteBanner } from './components/ScanMonitor';
-import { CatalogStrip, ClassStamp } from './components/Catalog';
+import { CatalogStrip } from './components/Catalog';
 import { Tray } from './components/Tray';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -69,8 +68,6 @@ export function App() {
       <LaserCursor />
       <ConfirmModal />
       <Toasts />
-      <ScanCompleteBanner />
-      <ClassStamp />
       {dragging &&
         (bookId ? (
           <DropOverlay label="신규 접수 · 이 문헌철에" sub="도판(사진) 여러 장 + 음성 메모 1개 또는 글 메모(.txt) — 이 문헌철에 바로 들어갑니다" />

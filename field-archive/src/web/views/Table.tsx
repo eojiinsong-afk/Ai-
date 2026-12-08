@@ -1,16 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectPanel } from '../components/ProjectPanel';
-import { api, type BookSummary, fileUrl, ledgerUrl, type Photo } from '../lib/api';
+import { api, ledgerUrl, type Photo } from '../lib/api';
 import { createBookForLoose, dropOnLibrary, groupsFromPicked } from '../lib/drop-actions';
-import { useLayoutMode } from '../lib/layout-mode';
 import { type DomainFilter, filterProjects, readPref, savePref } from '../lib/prefs';
 import { useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
-import { kindLabel, pad, sortRecords } from '../lib/records';
+import { pad, sortRecords } from '../lib/records';
 import { showError, useUi } from '../lib/store';
-import { tableLayout } from '../lib/table-layout';
 import { useTableSelection } from '../lib/table-store';
 import { ScanMonitor } from '../components/ScanMonitor';
+import { FicheCard } from '../components/Fiche';
 import { inClass, useCatalog } from '../lib/catalog-store';
 
 const DOMAINS: ReadonlyArray<[DomainFilter, string]> = [
@@ -22,12 +21,11 @@ const DOMAIN_KEY = 'far.table.domain';
 
 /**
  * 01 TABLE — 올린 사진 더미들이 섞여 놓인 작업 테이블.
- * PILE 모드: 프로젝트(폴더)마다 비뚤게 쌓인 더미, 이웃 더미와 섞인다. GRID 모드: 프로젝트 카드 격자.
+ * 문헌철마다 반듯한 3:2 마이크로피시 시트(위 서지 띠 + 아래 필름 바탕 도판 4×2) 격자.
  * 사진(또는 카드)을 누르면 오른쪽 패널에 그 프로젝트 정보와 관련 사진이 뜬다.
  */
 export function TableView() {
   const qc = useQueryClient();
-  const mode = useLayoutMode((s) => s.mode);
   const { data, isLoading } = useBooks();
   const { data: tracks } = useAllTracks();
   const numbers = useRecordNumbers();
@@ -143,7 +141,7 @@ export function TableView() {
       <LoosePrompt onCreate={(name) => createBookForLoose(qc, name)} />
 
       <div className="screen-body table-layout">
-        <div className="pane table-pane" aria-label={mode === 'pile' ? 'Photo table' : 'Project index'}>
+        <div className="pane table-pane" aria-label="문헌철 마이크로피시">
           {isLoading ? null : all.length === 0 ? (
             <div className="table-empty">
               <b>서고가 비어 있습니다 — 신규 접수</b>
@@ -152,10 +150,12 @@ export function TableView() {
             </div>
           ) : books.length === 0 ? (
             <div className="table-empty">{cls !== null ? `${cls ? `540.${cls}` : '미분류'} 분류에 해당하는 문헌철이 없습니다` : `NO ${domain === 'arch' ? 'ARCHITECTURE' : 'EXHIBITION'} 문헌철`}</div>
-          ) : mode === 'pile' ? (
-            <TableCanvas books={books} byBook={byBook} numbers={numbers} projectId={projectId} photoId={photoId} onSelect={select} />
           ) : (
-            <ProjectGrid books={books} byBook={byBook} numbers={numbers} projectId={projectId} onSelect={(id) => select(id)} />
+            <div className="fiche-grid">
+              {books.map((b) => (
+                <FicheCard key={b.id} book={b} photos={byBook.get(b.id) ?? []} focus={projectId === b.id} pickedId={photoId} onSelect={select} />
+              ))}
+            </div>
           )}
         </div>
         <aside className="pane side-pane" aria-label="Project panel">
@@ -173,119 +173,6 @@ export function TableView() {
         </aside>
       </div>
     </section>
-  );
-}
-
-/** PILE 모드: 테이블 위 사진 더미들 */
-function TableCanvas({
-  books,
-  byBook,
-  numbers,
-  projectId,
-  photoId,
-  onSelect,
-}: {
-  books: BookSummary[];
-  byBook: Map<string, Photo[]>;
-  numbers: Map<string, string>;
-  projectId: string | null;
-  photoId: string | null;
-  onSelect: (projectId: string, photoId: string | null) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // 표지 사진이 더미 맨 위
-  const ordered = useMemo(
-    () =>
-      books.map((b) => {
-        const list = byBook.get(b.id) ?? [];
-        const cover = b.coverPhoto?.id;
-        return { book: b, photos: cover ? [...list.filter((p) => p.id === cover), ...list.filter((p) => p.id !== cover)] : list };
-      }),
-    [books, byBook],
-  );
-  const photoById = useMemo(() => new Map(ordered.flatMap((o) => o.photos.map((p) => [p.id, p] as const))), [ordered]);
-  const layout = useMemo(() => tableLayout(ordered.filter((o) => o.photos.length).map((o) => ({ id: o.book.id, keys: o.photos.map((p) => p.id) })), width || 900), [ordered, width]);
-  const bookById = new Map(books.map((b) => [b.id, b]));
-
-  return (
-    <div ref={box} className={`table-canvas${projectId ? ' has-focus' : ''}`} style={{ height: layout.height }}>
-      {width > 0 &&
-        layout.items.map((it, i) => {
-          const p = photoById.get(it.key)!;
-          const b = bookById.get(it.projectId)!;
-          const focus = projectId === it.projectId;
-          return (
-            <button
-              key={it.key}
-              type="button"
-              className={`table-photo${focus ? ' focus' : ''}${photoId === p.id ? ' picked' : ''}${p.analysisStatus === 'processing' ? ' scanning' : ''}${p.analysisStatus === 'pending' ? ' waiting' : ''}`}
-              style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: focus ? it.z + 5000 : it.z, ['--rot' as string]: `${it.rot}deg`, ['--delay' as string]: `${Math.min(i, 60) * 12}ms` }}
-              onClick={() => onSelect(it.projectId, p.id)}
-              data-lock=""
-              data-lock-label={`SCAN / PRJ-${numbers.get(b.id) ?? '···'} / ${b.title}`}
-              aria-label={`${b.title} — ${p.title || p.filename}`}
-            >
-              <img src={fileUrl(p.thumbKey)} alt="" loading="lazy" decoding="async" draggable={false} />
-              {p.analysisStatus === 'processing' && <i className="table-scan" aria-hidden="true" />}
-            </button>
-          );
-        })}
-      {width > 0 &&
-        layout.piles.map((pl) => {
-          const b = bookById.get(pl.id)!;
-          return (
-            <button key={pl.id} type="button" className={`table-label${projectId === pl.id ? ' focus' : ''}`} style={{ left: pl.labelX, top: pl.labelY }} onClick={() => onSelect(pl.id, null)}>
-              <b>{numbers.get(pl.id) ?? '···'}</b>
-              <span>{b.title}</span>
-              <small>
-                {b.callNumber ?? kindLabel(b.category)} · {pad(pl.total, 2)}
-                {pl.total > pl.shown ? ` (+${pl.total - pl.shown})` : ''}
-              </small>
-            </button>
-          );
-        })}
-    </div>
-  );
-}
-
-/** GRID 모드: 프로젝트 카드 격자 (표지 + 작은 사진 4장) */
-function ProjectGrid({ books, byBook, numbers, projectId, onSelect }: { books: BookSummary[]; byBook: Map<string, Photo[]>; numbers: Map<string, string>; projectId: string | null; onSelect: (id: string) => void }) {
-  return (
-    <div className="project-grid">
-      {books.map((b) => {
-        const photos = byBook.get(b.id) ?? [];
-        const cover = b.coverPhoto?.thumbKey ?? photos[0]?.thumbKey;
-        const minis = photos.filter((p) => p.id !== b.coverPhoto?.id).slice(0, 4);
-        return (
-          <button key={b.id} type="button" className={`project-card${projectId === b.id ? ' focus' : ''}`} onClick={() => onSelect(b.id)} data-lock="" data-lock-label={`PRJ-${numbers.get(b.id) ?? '···'} / ${b.title}`}>
-            <span className="project-cover">{cover ? <img src={fileUrl(cover)} alt="" loading="lazy" /> : <span className="project-cover-empty">NO PHOTOS</span>}</span>
-            <span className="project-minis">
-              {minis.map((p) => (
-                <img key={p.id} src={fileUrl(p.thumbKey)} alt="" loading="lazy" />
-              ))}
-            </span>
-            <span className="project-meta">
-              <b>{b.callNumber ?? numbers.get(b.id) ?? '···'}</b>
-              <strong>{b.title}</strong>
-              <small>
-                {b.visitYm ?? 'UNDATED'} · {b.className ? `540.${b.className}` : kindLabel(b.category)} · 도판 {pad(b.photoCount, 2)}{b.pendingCount ? ` · ${b.pendingCount} SCANNING` : ''}
-              </small>
-            </span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 

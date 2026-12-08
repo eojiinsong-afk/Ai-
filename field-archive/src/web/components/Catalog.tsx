@@ -36,14 +36,14 @@ export function CatalogStrip() {
   );
 }
 
-/** 화면 아래 도장: 신규 분류 등재: 540.○○ (서고 색인 반영) */
+/** 알림 줄기 안의 알림: 신규 분류 등재: 540.○○ (서고 색인 반영) */
 export function ClassStamp() {
   const stamp = useCatalog((s) => s.stamp);
   const clear = useCatalog((s) => s.clearStamp);
   if (!stamp) return null;
   return (
-    <button type="button" className="class-stamp" key={stamp.at} onClick={clear} role="status">
-      <span className="class-stamp-mark">登</span>
+    <button type="button" className="class-stamp" key={stamp.at} onClick={clear}>
+      <span className="class-stamp-mark" aria-hidden="true" />
       <span>
         신규 분류 등재: <b>540.{stamp.name}</b> <small>(서고 색인 반영)</small>
       </span>

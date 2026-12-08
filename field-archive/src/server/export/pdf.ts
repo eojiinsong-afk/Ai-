@@ -59,7 +59,7 @@ const PALETTES: Record<PdfTheme, Palette> = {
   dark: { bg: hex('#24221F'), ink: hex('#EBE6DC'), sub: hex('#A69F93'), faint: hex('#6E675C'), line: hex('#4E4A42'), panel: hex('#2F2C28'), signal: hex('#F23920'), cobalt: hex('#367BFF') },
 };
 /** 마이크로피시 카드: 밝은 서지 띠 · 필름 바탕 (판 색과 상관없이 같은 색) */
-const FICHE = { band: hex('#F4F1EA'), bandInk: hex('#24221F'), bandSub: hex('#6E675C'), film: hex('#24221F'), filmEdge: hex('#393530'), filmInk: hex('#EBE6DC'), filmSub: hex('#A69F93') };
+const FICHE = { band: hex('#F4F1EA'), bandInk: hex('#24221F'), bandSub: hex('#6E675C'), film: hex('#151412'), filmEdge: hex('#23211E'), filmHole: hex('#211F1C'), filmInk: hex('#EBE6DC'), filmSub: hex('#A69F93') };
 /** PDF 에 늘 찍히는 한글 머리말 (글꼴 잘라 넣기용) */
 const FIXED_KR = 'ARCHIVIST · 건축답사 마이크로필름 서고 청구기호 문헌명 접수일 분류 미분류 3줄 초록 구조·물성 공간·동선 변형·사용흔적 소재지 채집 디테일 도판 음성 원문 필름 미기재 열람·복사함 문헌철 통합 분석 전 연월 매 다음 페이지 — + / 0123456789';
 const WHITE = rgb(1, 1, 1);
@@ -407,8 +407,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       // ① 밝은 서지 띠
       const bandY = 48;
       const bandH = 74;
-      rect(pg, M, bandY, CW, bandH, { fill: FICHE.band, stroke: FICHE.bandInk, lw: 0.9 });
-      rect(pg, M, bandY, 5, bandH, { fill: C.signal });
+      rect(pg, M, bandY, CW, bandH, { fill: FICHE.band }); // 테두리 없이 밝은 종이 띠만
+      rect(pg, M, bandY, 3, bandH, { fill: C.signal });
       text(pg, call, M + 16, bandY + 12, 12, fonts.monoBold, C.signal, { spacing: 0.6 });
       text(pg, wrap(book?.title ?? '', 19, fonts.krBold, CW - 170, 1)[0] ?? '', M + 16, bandY + 34, 19, fonts.krBold, FICHE.bandInk);
       text(pg, '접수일', W - M - 14, bandY + 12, 7, fonts.kr, FICHE.bandSub, { align: 'right' });
@@ -443,35 +443,38 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       const y2 = table(pg, rows.slice(half), M + colW + 18, y, colW, tOpt);
       pg.drawLine({ start: { x: M + colW + 9, y: H - y }, end: { x: M + colW + 9, y: H - Math.max(y1, y2) }, thickness: 0.4, color: C.line });
 
-      // ③ 필름 바탕 + 도판 격자
+      // ③ 필름 바탕 + 도판 격자 — 4장 이하 2×2, 그보다 많으면 3열. 필름 높이는 실제 줄 수에 꼭 맞춘다
       const fy = Math.min(Math.max(y1, y2) + 16, 480);
-      const fh = BOTTOM - fy;
-      rect(pg, M, fy, CW, fh, { fill: FICHE.film });
-      for (let hx = M + 8; hx < W - M - 8; hx += 14) {
-        rect(pg, hx, fy + 4, 7, 4, { fill: FICHE.filmEdge });
-        rect(pg, hx, fy + fh - 8, 7, 4, { fill: FICHE.filmEdge });
-      }
-      text(pg, `${call} · 도판 ${pad(g.photos.length)}매`, M + 12, fy + 14, 6.5, fonts.mono, FICHE.filmSub, { spacing: 0.4 });
       const plates = g.photos.slice(0, 12);
-      const cols = plates.length <= 4 ? 2 : plates.length <= 9 ? 3 : 4; // 적으면 크게
+      const cols = plates.length <= 4 ? 2 : 3;
       const rowsN = Math.max(1, Math.ceil(plates.length / cols));
       const gx = 10;
-      const cellW = (CW - 24 - gx * (cols - 1)) / cols;
-      const capH = 16;
-      const cellH = Math.min(cellW * 0.75 + capH, (fh - 40 - (rowsN - 1) * 8) / rowsN);
+      const gy = 10;
+      const padX = 14;
+      const headH = 22; // 필름 위 작은 글줄
+      const capH = 14;
+      const cellW = (CW - padX * 2 - gx * (cols - 1)) / cols;
+      const room = BOTTOM - fy - headH - 14 - (rowsN - 1) * gy;
+      const imgH = Math.min(cellW * 0.66, room / rowsN - capH);
+      const fh = headH + rowsN * (imgH + capH) + (rowsN - 1) * gy + 14;
+      rect(pg, M, fy, CW, fh, { fill: FICHE.film });
+      // 희미한 필름 구멍 (위·아래 가장자리)
+      for (let hx = M + 10; hx < W - M - 10; hx += 16) {
+        rect(pg, hx, fy + 3, 6, 2.5, { fill: FICHE.filmHole });
+        rect(pg, hx, fy + fh - 5.5, 6, 2.5, { fill: FICHE.filmHole });
+      }
+      text(pg, `${call} · 도판 ${pad(g.photos.length)}매`, M + padX, fy + 9, 6.5, fonts.mono, FICHE.filmSub, { spacing: 0.4 });
       for (let k = 0; k < plates.length; k++) {
         const p = plates[k]!.photo;
-        const cx = M + 12 + (k % cols) * (cellW + gx);
-        const cy = fy + 26 + Math.floor(k / cols) * (cellH + 8);
-        const ih = cellH - capH;
-        const img = await image(p, 600, { w: cellW, h: ih });
-        rect(pg, cx, cy, cellW, ih, { fill: FICHE.filmEdge });
-        if (img) pg.drawImage(img, { x: cx, y: H - cy - ih, width: cellW, height: ih });
-        brackets(pg, cx + 3, cy + 3, cellW - 6, ih - 6, FICHE.filmInk, 6, 0.6);
-        const cap = wrap(`도판 ${pad(k + 1)} · ${plateCaptionOf(p)}`, 6.5, fonts.kr, cellW, 1)[0] ?? '';
-        text(pg, cap, cx, cy + ih + 4, 6.5, fonts.kr, FICHE.filmInk);
+        const cx = M + padX + (k % cols) * (cellW + gx);
+        const cy = fy + headH + Math.floor(k / cols) * (imgH + capH + gy);
+        const img = await image(p, 900, { w: cellW, h: imgH });
+        rect(pg, cx, cy, cellW, imgH, { fill: FICHE.filmEdge });
+        if (img) pg.drawImage(img, { x: cx, y: H - cy - imgH, width: cellW, height: imgH });
+        const cap = wrap(`도판 ${pad(k + 1)} · ${plateCaptionOf(p)}`, 7, fonts.kr, cellW, 1)[0] ?? '';
+        text(pg, cap, cx, cy + imgH + 3.5, 7, fonts.kr, FICHE.filmInk);
       }
-      if (g.photos.length > plates.length) text(pg, `+ ${g.photos.length - plates.length}매 다음 페이지`, W - M - 12, fy + 14, 6.5, fonts.kr, FICHE.filmSub, { align: 'right' });
+      if (g.photos.length > plates.length) text(pg, `+ ${g.photos.length - plates.length}매 다음 페이지`, W - M - padX, fy + 9, 6.5, fonts.kr, FICHE.filmSub, { align: 'right' });
       continue;
     }
 
