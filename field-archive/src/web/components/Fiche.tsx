@@ -38,13 +38,22 @@ export function FicheCard({ book, photos, focus, pickedId, onSelect }: { book: B
     <article className={`fiche-card${focus ? ' focus' : ''}${scanning ? ' scanning' : ''}`} aria-label={`${book.callNumber ?? ''} ${book.title}`}>
       <button type="button" className="fiche-hit" onClick={() => onSelect(book.id, null)} aria-label={`${book.title} 서지 카드 보기`} data-lock="" data-lock-label={`${book.callNumber ?? '540.미분류'} / ${book.title}`} />
       <FicheHead book={book} count={book.photoCount} />
+      {/* 늘 4×2 = 8칸 광학 격자: 찍힌 칸은 도판, 빈 칸은 감광되지 않은 필름 자리 (A1–B4) */}
       <div className="fiche-film">
-        {shown.map((p) => (
-          <button key={p.id} type="button" className={`${thumbClass(p)}${pickedId === p.id ? ' picked' : ''}`} onClick={() => onSelect(book.id, p.id)} aria-label={p.plateCaption || p.title || p.filename}>
-            <img src={fileUrl(p.thumbKey)} alt="" loading="lazy" decoding="async" draggable={false} />
-          </button>
-        ))}
-        {shown.length === 0 && <span className="fiche-blank">도판 없음</span>}
+        {Array.from({ length: 8 }, (_, i) => {
+          const p = shown[i];
+          const no = frameLabel(i, 4);
+          return p ? (
+            <button key={p.id} type="button" className={`${thumbClass(p)}${pickedId === p.id ? ' picked' : ''}`} onClick={() => onSelect(book.id, p.id)} aria-label={`${no} ${p.plateCaption || p.title || p.filename}`}>
+              <img src={fileUrl(p.thumbKey)} alt="" loading="lazy" decoding="async" draggable={false} />
+              <span className="frame-no">{no}</span>
+            </button>
+          ) : (
+            <span key={`empty-${i}`} className="fiche-frame empty" aria-hidden="true">
+              <span className="frame-no">{no}</span>
+            </span>
+          );
+        })}
         {book.photoCount > shown.length && shown.length > 0 && <span className="fiche-more">+{book.photoCount - shown.length}</span>}
       </div>
     </article>
