@@ -10,9 +10,9 @@ import { useAudio } from '../lib/sound';
 import { useLayoutMode } from '../lib/layout-mode';
 
 const TABS = [
-  { no: '01', label: 'TABLE', route: { name: 'library' } },
-  { no: '02', label: 'SCANS', route: { name: 'tracks' } },
-  { no: '03', label: 'MAP', route: { name: 'map' } },
+  { no: '01', label: '서고함', route: { name: 'library' } },
+  { no: '02', label: '기록목록', route: { name: 'tracks' } },
+  { no: '03', label: '소재지', route: { name: 'map' } },
 ] as const satisfies ReadonlyArray<{ no: string; label: string; route: Route }>;
 
 /** 위쪽 고정 바: 브랜드 / 01 TABLE · 02 SCANS · 03 MAP / 검색 · AI 상태 · 진행 막대 · PILE|GRID · LASER · 소리 */
@@ -27,7 +27,7 @@ export function TopBar() {
       <a
         className="brand"
         href="#/"
-        aria-label="FIELD ARCHIVE RECORDS home"
+        aria-label="ARCHIVIST 처음 화면"
         onClick={() => {
           useUi.getState().clearSearch();
           window.scrollTo({ top: 0 });
@@ -37,8 +37,8 @@ export function TopBar() {
           <i />
         </span>
         <span className="brand-copy">
-          <span className="brand-name">FIELD ARCHIVE RECORDS</span>
-          <span className="brand-sub">SPATIAL OBSERVATION UNIT / 026</span>
+          <span className="brand-name">ARCHIVIST</span>
+          <span className="brand-sub">건축답사 마이크로필름 서고</span>
         </span>
       </a>
 
@@ -171,7 +171,7 @@ function SearchBox({ route }: { route: Route }) {
         ref={input}
         className="search-input"
         type="search"
-        placeholder="SEARCH / KEYWORD"
+        placeholder="서지 검색 / 청구기호·키워드"
         autoComplete="off"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -265,7 +265,7 @@ function AiStatus() {
       </button>
       {open && ai && (
         <div className="popover">
-          <div className="eyebrow">AI VISION / LOCAL</div>
+          <div className="eyebrow">{ai.model.toLowerCase().includes('gemini') ? 'AI · GEMINI (온라인)' : 'AI VISION / LOCAL'}</div>
           <h4>{ai.model}</h4>
           <p>
             {paused ? `${data?.queue.pausedBecause ?? ''} — Ollama 가 다시 켜지면 10초 안에 저절로 이어서 분석합니다.` : ai.message}
@@ -300,13 +300,13 @@ export function SystemFooter() {
     <footer className="system-footer">
       <div className="left">
         <span className="footer-mark">✳</span>
-        <span>FIELD ARCHIVE RECORDS</span>
-        <span>BUILD / 026.03</span>
+        <span>ARCHIVIST · 건축답사 마이크로필름 서고</span>
+        <span>CLASS 540 / 건축</span>
       </div>
       <div className="right">
         <span>LOCAL-FIRST / 127.0.0.1</span>
         <span>DATA / ./data</span>
-        <a href={hrefOf({ name: 'library' })}>© 2026 FAR</a>
+        <a href={hrefOf({ name: 'library' })}>© 2026 ARCHIVIST</a>
         <DemoReset />
       </div>
     </footer>
@@ -333,18 +333,18 @@ function DemoReset() {
 
   const reset = async () => {
     const answer = await useUi.getState().ask({
-      title: '시연 시작 상태로 되돌릴까요?',
+      title: '시연 서고를 처음 상태로 되돌릴까요?',
       body: [
-        `저장본: ${when(snap.savedAt)} / 프로젝트 ${snap.records}개 · 사진 ${snap.photos}장`,
+        `저장본: ${when(snap.savedAt)} / 문헌철 ${snap.records}개 · 도판 ${snap.photos}장`,
         working > 0 ? `지금 분석 중이거나 기다리는 사진 ${working}장은 먼저 안전하게 멈춘 뒤 되돌립니다.` : null,
-        '그 뒤에 올리거나 고친 내용, 공유 트레이와 화면 설정이 모두 저장본 상태로 돌아갑니다.',
+        '그 뒤에 접수하거나 고친 내용(청구기호·분류 색인·도판 교정 포함), 열람·복사함과 화면 설정이 모두 저장본 상태로 돌아갑니다.',
         '되돌리기 직전 상태는 data/demo-snapshot/before-reset 에 남아 있어 npm run demo:undo 로 되살릴 수 있습니다.',
       ]
         .filter(Boolean)
         .join('\n'),
       actions: [
         { label: '취소', value: 'cancel', kind: 'ghost' },
-        { label: 'RESET DEMO', value: 'reset', kind: 'danger' },
+        { label: '시연 서고 초기화', value: 'reset', kind: 'danger' },
       ],
     });
     if (answer !== 'reset') return;
@@ -361,7 +361,7 @@ function DemoReset() {
   return (
     <button type="button" className="demo-reset" onClick={() => void reset()} disabled={busy} title={`시연 저장본 ${when(snap.savedAt)} 으로 되돌리기`}>
       {busy ? <span className="spinner" /> : <i aria-hidden="true">↺</i>}
-      {busy ? 'RESETTING…' : 'RESET DEMO'}
+      {busy ? '초기화 중…' : '시연 서고 초기화'}
     </button>
   );
 }

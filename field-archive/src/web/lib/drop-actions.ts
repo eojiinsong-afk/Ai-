@@ -2,12 +2,51 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { DropGroup } from './folder-drop';
-import { isUploadCandidate } from './folder-drop';
+import { isSideFile, isUploadCandidate } from './folder-drop';
 import { ymOf } from './format';
 import { go } from './router';
 import { showError, useUi } from './store';
 import { useTableSelection } from './table-store';
-import { earliestCapture, enqueueUploads } from './uploads';
+import { earliestCapture, enqueueUploads, useUploads } from './uploads';
+import { AUDIO_EXT } from './api';
+import { useCatalog } from './catalog-store';
+
+/** 이 문헌철의 사진 올리기가 모두 끝나면 한 번 부른다 */
+function afterUploads(bookId: string, fn: () => void) {
+  const busy = () => useUploads.getState().items.some((i) => i.bookId === bookId && (i.status === 'waiting' || i.status === 'uploading'));
+  if (!busy()) return fn();
+  const off = useUploads.subscribe(() => {
+    if (busy()) return;
+    off();
+    fn();
+  });
+}
+
+/**
+ * 함께 놓은 음성·글 메모를 문헌철에 붙이고, 사진 올리기가 끝나면 통합 분석(청구기호·서지)을 시작한다.
+ * 메모·음성이 없으면 아무것도 하지 않는다 (사진만 놓았을 때는 예전처럼 사진 분석만).
+ */
+export async function attachSide(bookId: string, side: File[] | undefined) {
+  if (!side?.length) return;
+  const ui = useUi.getState();
+  const audio = side.find((f) => AUDIO_EXT.test(f.name));
+  const memos = side.filter((f) => !AUDIO_EXT.test(f.name));
+  try {
+    if (audio) await api.uploadAudio(bookId, audio);
+    if (memos.length) {
+      const text = (await Promise.all(memos.map((f) => f.text()))).join('\n').trim();
+      if (text) await api.setMemo(bookId, text);
+    }
+    ui.toast(`${[audio ? `음성 메모 '${audio.name}'` : '', memos.length ? `글 메모 ${memos.length}개` : ''].filter(Boolean).join(' · ')} 접수 — 사진이 다 올라가면 통합 분석을 시작합니다`);
+  } catch (err) {
+    showError(err);
+    return;
+  }
+  afterUploads(bookId, () => {
+    useCatalog.getState().setRunning(bookId, true);
+    api.startDossier(bookId).catch(showError);
+  });
+}
 
 const skippedNote = (n: number) => (n ? ` (사진이 아닌 파일 ${n}개는 건너뜀)` : '');
 
@@ -18,7 +57,7 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
   const loose = groups.find((g) => g.folderName === null);
   let lastBookId: string | null = null;
   for (const g of folders) {
-    if (g.files.length === 0) {
+    if (g.files.length === 0 && !g.side?.length) {
       ui.toast(`'${g.folderName}' 폴더에 올릴 사진이 없습니다${skippedNote(g.skipped)}`, 'error');
       continue;
     }
@@ -26,15 +65,16 @@ export async function dropOnLibrary(qc: QueryClient, groups: DropGroup<File>[]) 
       const { book, created } = await api.createBook({ folderName: g.folderName! });
       enqueueUploads(book.id, g.files);
       lastBookId = book.id;
-      ui.toast(`${created ? '새 프로젝트' : '이미 있는 프로젝트'} '${book.title}'에 사진 ${g.files.length}장을 올립니다${skippedNote(g.skipped)}`);
+      ui.toast(`${created ? '새 문헌철' : '이미 있는 문헌철'} '${book.title}'에 도판 ${g.files.length}장을 접수합니다${skippedNote(g.skipped)}`);
+      void attachSide(book.id, g.side);
     } catch (err) {
       showError(err);
     }
   }
   void qc.invalidateQueries({ queryKey: ['books'] });
-  if (loose && loose.files.length) {
+  if (loose && (loose.files.length || loose.side?.length)) {
     const d = await earliestCapture(loose.files);
-    ui.setLoose({ files: loose.files, skipped: loose.skipped, suggestion: `${ymOf(d ?? new Date())} 답사` });
+    ui.setLoose({ files: loose.files, side: loose.side, skipped: loose.skipped, suggestion: `${ymOf(d ?? new Date())} 답사` });
   } else if (loose?.skipped) {
     ui.toast(`올릴 사진이 없습니다${skippedNote(loose.skipped)}`, 'error');
   }
@@ -53,7 +93,8 @@ export async function createBookForLoose(qc: QueryClient, name: string) {
   const { book, created } = await api.createBook({ folderName: name });
   enqueueUploads(book.id, loose.files);
   ui.setLoose(null);
-  ui.toast(`${created ? '새 프로젝트' : '이미 있는 프로젝트'} '${book.title}'에 사진 ${loose.files.length}장을 올립니다${skippedNote(loose.skipped)}`);
+  ui.toast(`${created ? '새 문헌철' : '이미 있는 문헌철'} '${book.title}'에 도판 ${loose.files.length}장을 접수합니다${skippedNote(loose.skipped)}`);
+  void attachSide(book.id, loose.side);
   void qc.invalidateQueries({ queryKey: ['books'] });
   useTableSelection.getState().select(book.id);
   go({ name: 'library' });
@@ -62,8 +103,11 @@ export async function createBookForLoose(qc: QueryClient, name: string) {
 /** 책 안에 놓았을 때: 폴더 구분 없이 모두 이 책에 (묻지 않음) */
 export function dropOnBook(bookId: string, groups: DropGroup<File>[]) {
   const files = groups.flatMap((g) => g.files);
+  const side = groups.flatMap((g) => g.side ?? []);
   const skipped = groups.reduce((n, g) => n + g.skipped, 0);
+  if (side.length) void attachSide(bookId, side);
   if (!files.length) {
+    if (side.length) return;
     useUi.getState().toast(`올릴 사진이 없습니다${skippedNote(skipped)}`, 'error');
     return;
   }
@@ -81,7 +125,8 @@ export function groupsFromPicked(list: FileList | File[]): DropGroup<File>[] {
     const folder = parts.length > 1 ? parts[0]! : null;
     const g = byFolder.get(folder) ?? { folderName: folder, files: [], skipped: 0 };
     byFolder.set(folder, g);
-    if (isUploadCandidate(f.name)) g.files.push(f);
+    if (isSideFile(f.name)) (g.side ??= []).push(f);
+    else if (isUploadCandidate(f.name)) g.files.push(f);
     else g.skipped++;
   }
   for (const g of byFolder.values()) g.files.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));

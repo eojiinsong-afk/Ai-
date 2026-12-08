@@ -118,6 +118,29 @@ export const api = {
   /** 맥 Finder 에서 그 PDF 를 골라 보여 주기 */
   revealExport: (file: string) => call<{ ok: true }>('POST', `/api/exports/${encodeURIComponent(file)}/reveal`),
 
+  // ── ARCHIVIST: 분류 색인 · 통합 분석 · 접수 ──
+  catalog: () => call<CatalogInfo>('GET', '/api/catalog'),
+  setMemo: (id: string, memo: string) => call<{ book: Book }>('PUT', `/api/books/${id}/memo`, { memo }),
+  removeAudio: (id: string) => call<{ book: Book }>('DELETE', `/api/books/${id}/audio`),
+  startDossier: (id: string) => call<{ started: boolean }>('POST', `/api/books/${id}/dossier`, {}),
+  editPlate: (id: string, patch: { caption?: string; details?: string[] }) => call<{ photo: Photo }>('PATCH', `/api/photos/${id}/plate`, patch),
+  airdropIntake: (memo?: string) =>
+    call<{ book: Book; added: number; audio: string | null; skipped: string[]; dir: string; minutes: number }>('POST', '/api/airdrop-intake', { memo }),
+  /** 음성 메모 하나 붙이기 (문헌철당 하나, 새로 붙이면 바뀐다) */
+  uploadAudio: async (bookId: string, file: File): Promise<{ book: Book }> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    let res: Response;
+    try {
+      res = await fetch(`/api/books/${bookId}/audio`, { method: 'POST', body: form });
+    } catch {
+      throw new ApiError('서버에 연결할 수 없어 음성을 올리지 못했습니다', 0);
+    }
+    const data = (await res.json().catch(() => ({}))) as { book: Book; error?: string };
+    if (!res.ok) throw new ApiError(data.error ?? `음성 올리기 실패 (${res.status})`, res.status);
+    return data;
+  },
+
   /** 사진 한 장 올리기 */
   upload: async (bookId: string, file: File, signal?: AbortSignal): Promise<IngestResult> => {
     const form = new FormData();
@@ -136,3 +159,24 @@ export const api = {
 };
 
 export const fileUrl = (key: string) => `/files/${key}`;
+
+export interface CatalogClass {
+  name: string;
+  createdAt: string;
+  count: number;
+}
+export interface CatalogInfo {
+  classes: CatalogClass[];
+  total: number;
+  unclassified: number;
+}
+/** 기록대장 CSV 주소 (books/photos 를 주면 그 문헌철만) */
+export const ledgerUrl = (o: { books?: string[]; photos?: string[] } = {}) => {
+  const q = new URLSearchParams();
+  if (o.books?.length) q.set('books', o.books.join(','));
+  if (o.photos?.length) q.set('photos', o.photos.join(','));
+  const qs = q.toString();
+  return `/api/ledger.csv${qs ? `?${qs}` : ''}`;
+};
+export const AUDIO_EXT = /\.(m4a|mp3|wav|aac)$/i;
+export const MEMO_EXT = /\.(txt|md)$/i;

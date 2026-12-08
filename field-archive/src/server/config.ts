@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -110,6 +111,11 @@ const envSchema = z.object({
   KAKAO_REST_KEY: str(''),
   PDF_AUTHOR: str('Eojin SONG'),
   GEMINI_API_KEY: str(''),
+  GEMINI_MODEL: str('gemini-2.5-flash'),
+  GEMINI_BASE_URL: str('https://generativelanguage.googleapis.com'),
+  /** AirDrop 접수: 받은 파일이 들어오는 폴더 (비우면 ~/Downloads) */
+  INTAKE_DIR: str(''),
+  INTAKE_MINUTES: int(10, 1, 1440),
 });
 
 export type RawEnv = z.output<typeof envSchema>;
@@ -145,6 +151,9 @@ export interface AppConfig {
     heicDecoder: 'auto' | 'sips' | 'libheif';
   };
   pairingWindowSec: number;
+  /** GEMINI_API_KEY 가 있으면 Ollama 대신 Gemini 를 쓴다 */
+  gemini: { apiKey: string; model: string; baseUrl: string };
+  intake: { dir: string; minutes: number };
   kakao: { jsKey: string; restKey: string };
   pdfAuthor: string;
 }
@@ -191,6 +200,8 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
       heicDecoder: e.HEIC_DECODER,
     },
     pairingWindowSec: e.PAIRING_WINDOW_SEC,
+    gemini: { apiKey: e.GEMINI_API_KEY.trim(), model: e.GEMINI_MODEL.trim() || 'gemini-2.5-flash', baseUrl: e.GEMINI_BASE_URL.replace(/\/+$/, '') },
+    intake: { dir: e.INTAKE_DIR ? path.resolve(e.INTAKE_DIR.replace(/^~(?=$|\/)/, os.homedir())) : path.join(os.homedir(), 'Downloads'), minutes: e.INTAKE_MINUTES },
     kakao: { jsKey: e.VITE_KAKAO_JS_KEY, restKey: e.KAKAO_REST_KEY },
     pdfAuthor: e.PDF_AUTHOR,
   };

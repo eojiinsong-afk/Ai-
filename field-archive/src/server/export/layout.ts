@@ -1,7 +1,7 @@
 /**
  * 공유 PDF 의 짜임 — 화면·파일과 떨어진 계산만 (시험하기 쉽게).
  *  · 트레이 순서대로 레코드(장소)별 묶음
- *  · 레코드가 2곳 이상일 때만 차례·칸막이 페이지
+ *  · 레코드가 2곳 이상일 때만 차례 페이지, 칸막이(마이크로피시 서지 카드)는 문헌철마다
  *  · 1/2/4장씩 페이지 나누기
  *  · 작품 캡션 글 → 작가 · 작품명 · 연도
  *  · 저장 파일 이름
@@ -41,7 +41,7 @@ export type PagePlan<P> =
   | { kind: 'photos'; group: number; photos: P[]; first: number };
 
 /**
- * 페이지 순서: 표지 → (2곳 이상이면) 차례 → [ (2곳 이상이면) 칸막이 → 사진 페이지들 ] × 레코드
+ * 페이지 순서: 표지 → (2곳 이상이면) 차례 → [ 서지 카드 → 도판 페이지들 ] × 문헌철
  * first = 그 페이지 첫 사진이 레코드 안에서 몇 번째인지 (TRK 번호용, 0부터)
  */
 export function planPages<P>(groups: readonly RecordGroup<P>[], perPage: PerPage): PagePlan<P>[] {
@@ -49,7 +49,7 @@ export function planPages<P>(groups: readonly RecordGroup<P>[], perPage: PerPage
   const pages: PagePlan<P>[] = [{ kind: 'cover' }];
   if (multi) pages.push({ kind: 'contents' });
   groups.forEach((g, gi) => {
-    if (multi) pages.push({ kind: 'divider', group: gi });
+    pages.push({ kind: 'divider', group: gi });
     chunk(g.photos, perPage).forEach((photos, ci) => pages.push({ kind: 'photos', group: gi, photos, first: ci * perPage }));
   });
   return pages;

@@ -2,7 +2,7 @@
  * 8단계: 시연용 저장·되돌리기.
  *
  *   data/demo-snapshot/            ← demo:save 가 만드는 저장본
- *     archive.sqlite  images/  thumbs/  vocabulary.json  manifest.json
+ *     archive.sqlite  images/  thumbs/  audio/  vocabulary.json  manifest.json
  *   data/demo-snapshot/before-reset/ ← 되돌리기 직전 상태 (잘못 눌렀을 때 demo:undo 로 되살림)
  *
  * 데이터베이스는 파일을 바꿔 끼우지 않고, 열려 있는 연결 그대로 한 묶음(transaction) 안에서
@@ -19,7 +19,8 @@ export const BEFORE_RESET_DIR = 'before-reset';
 const DB_FILE = 'archive.sqlite';
 const VOCAB_FILE = 'vocabulary.json';
 const MANIFEST = 'manifest.json';
-const FILE_DIRS = ['images', 'thumbs'] as const;
+/** 9단계: 음성 메모(audio/)도 함께 저장·되돌린다 (서지·분류 색인·교정 내역은 데이터베이스 표라 자동 포함) */
+const FILE_DIRS = ['images', 'thumbs', 'audio'] as const;
 /** 검색 색인 표는 사진 표를 넣을 때 자동으로 채워지므로 따로 옮긴다 */
 const FTS = 'photos_fts';
 /** 사진 표를 넣을 때 자동으로 채워지는 표 — 한꺼번에 옮기지 않고 끝에 저장본 그대로 다시 채운다 */

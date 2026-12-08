@@ -4,6 +4,7 @@ import { LaserCursor } from './components/Laser';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
 import { SystemFooter, TopBar } from './components/Shell';
 import { ScanCompleteBanner } from './components/ScanMonitor';
+import { CatalogStrip, ClassStamp } from './components/Catalog';
 import { Tray } from './components/Tray';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -60,6 +61,7 @@ export function App() {
       {/* 화면 고정: 바깥 페이지는 스크롤하지 않고, 안쪽 목록·옆 패널만 따로 스크롤한다 */}
       <div className="app-frame">
         <TopBar />
+        <CatalogStrip />
         <main className="app-shell">{route.name === 'library' ? <TableView /> : route.name === 'map' ? <MapView /> : <Tracks recordId={bookId} />}</main>
         <SystemFooter />
       </div>
@@ -68,11 +70,12 @@ export function App() {
       <ConfirmModal />
       <Toasts />
       <ScanCompleteBanner />
+      <ClassStamp />
       {dragging &&
         (bookId ? (
-          <DropOverlay label="DROP TO ADD PHOTOS" sub="이 프로젝트에 바로 들어갑니다" />
+          <DropOverlay label="신규 접수 · 이 문헌철에" sub="도판(사진) 여러 장 + 음성 메모 1개 또는 글 메모(.txt) — 이 문헌철에 바로 들어갑니다" />
         ) : (
-          <DropOverlay label="DROP YOUR PHOTOS" sub="(YYYY.MM_TITLE) · 폴더 하나 = 프로젝트 하나 · 테이블 위에 쏟아 놓습니다" />
+          <DropOverlay label="신규 접수" sub="도판 여러 장 + 음성 메모(.m4a) 1개 또는 글 메모(.txt) · 폴더 하나 = 문헌철 하나 · 메모·음성이 있으면 통합 분석까지" />
         ))}
     </>
   );

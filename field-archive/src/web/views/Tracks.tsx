@@ -4,9 +4,10 @@ import { Dossier } from '../components/Dossier';
 import { TrackCard, UploadCard } from '../components/PhotoCard';
 import { PhotoPile } from '../components/PhotoPile';
 import { ScanMonitor } from '../components/ScanMonitor';
-import { api, type Book, type BookDetail, type Domain, type Photo } from '../lib/api';
+import { api, type Book, type BookDetail, type Domain, type Photo, ledgerUrl } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
 import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
+import { inClass, useCatalog } from '../lib/catalog-store';
 import { filterTracks, groupTracksByRecord, kindLabel, pad, type TrackFilter, type TrackView } from '../lib/records';
 import { useLayoutMode } from '../lib/layout-mode';
 import { readPref, safeStorage } from '../lib/prefs';
@@ -62,7 +63,8 @@ export function Tracks({ recordId }: { recordId: string | null }) {
 
   const source: Photo[] = searching ? (searchQ.data?.items ?? []) : recordId ? (bookQ.data?.photos ?? []) : (allQ.data?.items ?? []);
   const recordDomainOf = (p: Photo): Domain | null => books.get(p.bookId)?.category ?? null;
-  const list = filterTracks(source, filter, recordDomainOf);
+  const cls = useCatalog((st) => st.filter);
+  const list = filterTracks(source, filter, recordDomainOf).filter((p) => recordId || inClass(cls, books.get(p.bookId)?.className));
   const paired = useMemo(() => new Set((bookQ.data?.pairs ?? []).map((p) => p.artworkId)), [bookQ.data]);
 
   // 고른 사진이 목록에 없으면 첫 사진을 고른다 (시안처럼 조사서는 늘 무언가를 보여 준다)
@@ -84,7 +86,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
     return (
       <section className="screen">
         <div className="track-empty">
-          PROJECT NOT FOUND / <a href="#/">BACK TO TABLE ↗</a>
+          문헌철을 찾을 수 없습니다 / <a href="#/">서고함으로 ↗</a>
         </div>
       </section>
     );
@@ -98,7 +100,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
   const loading = searching ? searchQ.isLoading : recordId ? bookQ.isLoading : allQ.isLoading;
 
   return (
-    <section className="screen screen-scans" aria-label="SCANS">
+    <section className="screen screen-scans" aria-label="기록목록">
       {recordId && bookQ.data && <RecordStrip data={bookQ.data} no={recordNo} />}
       {searching && <SearchStrip items={searchQ.data?.items ?? []} books={books} total={searchQ.data?.total ?? null} termTags={searchQ.data?.termTags ?? []} fetching={searchQ.isFetching} recordTitle={scope ? (books.get(scope)?.title ?? 'THIS PROJECT') : null} />}
 
@@ -107,8 +109,8 @@ export function Tracks({ recordId }: { recordId: string | null }) {
           <div className="tracks-bar">
             <div className="bar-title">
               <strong>{searching ? 'SRCH' : (recordNo ?? 'ALL')}</strong>
-              <span>{searching ? `“${q.trim() || tags.join(' + ') || 'FILTER'}”` : record ? (record.visitYm ? `${record.visitYm}_${record.title}` : record.title) : 'ALL PROJECTS'}</span>
-              <span className="muted">{pad(list.length, 2)} PHOTOS</span>
+              <span>{searching ? `“${q.trim() || tags.join(' + ') || 'FILTER'}”` : record ? (record.visitYm ? `${record.visitYm}_${record.title}` : record.title) : cls !== null ? `분류 ${cls ? `540.${cls}` : '미분류'}` : '전체 문헌철'}</span>
+              <span className="muted">도판 {pad(list.length, 2)}</span>
             </div>
             <div className="filter-tabs" role="group" aria-label="Filter tracks">
               {FILTERS.map(([f, label]) => (
@@ -142,12 +144,12 @@ export function Tracks({ recordId }: { recordId: string | null }) {
                 return (
                   <section key={g.bookId} className="folder-group" aria-label={b?.title ?? 'PROJECT'}>
                     <header className="folder-head">
-                      <span className="folder-no">{numbers.get(g.bookId) ?? '···'}</span>
+                      <span className="folder-no">{b?.callNumber ?? numbers.get(g.bookId) ?? '···'}</span>
                       <a className="folder-title" href={`#/books/${g.bookId}`}>
                         {b ? (b.visitYm ? `${b.visitYm}_${b.title}` : b.title) : 'PROJECT'}
                       </a>
                       <span className="folder-meta">
-                        {kindLabel(b?.category)} · {pad(g.items.length, 2)} PHOTOS
+                        {b?.className ? `540.${b.className}` : kindLabel(b?.category)} · 도판 {pad(g.items.length, 2)}
                       </span>
                       <i className="folder-rule" />
                     </header>
@@ -185,7 +187,7 @@ export function Tracks({ recordId }: { recordId: string | null }) {
                     : searching
                       ? 'NO MATCH / 다른 말로 찾거나 태그 조건을 빼 보세요'
                       : recordId
-                        ? 'EMPTY PROJECT / 사진이나 폴더를 끌어다 놓으면 이 프로젝트에 바로 들어갑니다'
+                        ? '빈 문헌철 / 도판(사진)·음성 메모를 끌어다 놓으면 이 문헌철에 바로 들어갑니다'
                         : 'NO PHOTOS YET / TABLE 에 답사 폴더를 끌어다 놓으세요'}
                 </div>
               )}
@@ -279,7 +281,7 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
       body: `프로젝트 안의 사진 ${total}장도 함께 지워집니다. 원래 사진 파일(맥의 폴더)은 그대로 남습니다.`,
       actions: [
         { label: '취소', value: 'no', kind: 'ghost' },
-        { label: '프로젝트 지우기', value: 'yes', kind: 'danger' },
+        { label: '문헌철 지우기', value: 'yes', kind: 'danger' },
       ],
     });
     if (ans !== 'yes') return;
@@ -298,10 +300,10 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
     <div className="record-strip">
       <div className="record-row">
         <div className="record-id">
-          <a className="record-back" href="#/" title="TABLE 로">
-            ← TABLE
+          <a className="record-back" href="#/" title="서고함으로">
+            ← 서고함
           </a>
-          <span className="ledger-no">{no ?? '···'}</span>
+          <span className="ledger-no">{book.callNumber ?? no ?? '···'}</span>
           <EditableTitle book={book} onSaved={refresh} />
         </div>
         <div className="record-tools">
@@ -330,11 +332,14 @@ function RecordStrip({ data, no }: { data: BookDetail; no: string | null }) {
             </button>
           )}
           <button type="button" className="action-btn tray-btn" onClick={() => void useTray.getState().addRecords([id])} disabled={total === 0}>
-            + 프로젝트 전체 담기
+            + 문헌철 전체 담기
           </button>
+          <a className="action-btn" href={ledgerUrl({ books: [id] })} download title="이 문헌철의 기록대장 CSV">
+            ⤓ CSV
+          </a>
           <button type="button" className="action-btn primary" onClick={() => fileInput.current?.click()}>
             <span className="mini-cross" />
-            ADD PHOTOS
+            도판 추가
           </button>
           <button type="button" className="action-btn" onClick={() => void reanalyzeAll('button')} disabled={total === 0}>
             ↻ RE-ANALYZE ALL

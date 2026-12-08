@@ -46,7 +46,7 @@ async function main() {
     }
     throw err;
   }
-  console.log(`\n📚 답사 서재가 켜졌습니다 → ${url}\n   끄려면 이 창에서 Ctrl+C\n`);
+  console.log(`\n📚 ARCHIVIST · 건축답사 마이크로필름 서고가 켜졌습니다 → ${url}\n   끄려면 이 창에서 Ctrl+C\n`);
 
   queue.start();
   if (config.ai.warmupOnStart) {

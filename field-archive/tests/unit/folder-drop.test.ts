@@ -54,3 +54,14 @@ describe('폴더 읽기', () => {
     for (const n of ['a.MOV', 'b.mp4', 'c.AAE', 'd.xmp', '.hidden.jpg']) expect(isUploadCandidate(n), n).toBe(false);
   });
 });
+
+describe('9단계: 사진 여러 장 + 음성 메모 / 글 메모 함께 놓기', () => {
+  it('폴더 안 음성·글 메모는 side 로 따로 모으고 사진 올리기에서는 뺀다', async () => {
+    const g = await groupDropped([dir('2026.12_세운상가', [file('a.jpg'), file('memo.m4a'), file('note.txt'), file('b.HEIC')])]);
+    expect(g).toEqual([{ folderName: '2026.12_세운상가', files: [{ name: 'a.jpg' }, { name: 'b.HEIC' }], skipped: 0, side: [{ name: 'memo.m4a' }, { name: 'note.txt' }] }]);
+  });
+  it('폴더 없이 놓아도 메모만 있으면 묶음이 생긴다', async () => {
+    const g = await groupDropped([], [{ name: 'voice.mp3' }]);
+    expect(g).toEqual([{ folderName: null, files: [], skipped: 0, side: [{ name: 'voice.mp3' }] }]);
+  });
+});

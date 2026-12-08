@@ -174,7 +174,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
       <div className="dossier-head">
         <div>
           <div className="title">
-            FIELD DOSSIER <span className="signal">/</span> <span className="id">SCN-{pad(index)}</span>
+            도판 카드 <span className="signal">/</span> <span className="id">도판 {pad(index, 2)}</span>
           </div>
           <div className={`dossier-state ${st}`}>
             {st === 'processing'
@@ -188,7 +188,7 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
                     : '● ANALYSIS COMPLETE'}
           </div>
         </div>
-        <span className="eyebrow">PROJECT / {recordNo ?? '···'}</span>
+        <span className="eyebrow">{book?.callNumber ?? `문헌철 / ${recordNo ?? '···'}`}</span>
       </div>
 
       <div className={`dossier-visual${st === 'processing' ? ' scanning' : ''}`}>
@@ -227,6 +227,8 @@ function DossierBody({ data, index, recordNo }: { data: PhotoDetail; index: numb
           onSave={(title) => act(() => api.updatePhoto(id, { title }))}
         />
       </div>
+
+      <PlateSection photo={photo} book={book} index={index} onChange={apply} />
 
       <div className="dossier-meta">
         {rows.map(([k, v]) => (
@@ -471,7 +473,73 @@ function TrayButton({ photo }: { photo: Photo }) {
   const inTray = useTray((s) => s.entries.some((e) => e.id === photo.id));
   return (
     <button type="button" className={inTray ? 'on' : ''} onClick={() => useTray.getState().toggle(photo)}>
-      {inTray ? '✓ IN TRAY' : '+ TRAY'}
+      {inTray ? '✓ 열람·복사함' : '+ 열람·복사함'}
     </button>
+  );
+}
+
+/**
+ * 도판 캡션 + 채집 디테일 칩. 메모에서 나온 디테일(문헌철의 채집 디테일 목록) 중 아직 안 붙은 것은 점선 칩 — 한 번 누르면 붙는다.
+ * 손으로 고치면 '교정' 으로 남아 다음 통합 분석 때 AI 에게 예시로 보여 준다.
+ */
+function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: PhotoDetail['book']; index: number; onChange: (p: Photo) => void }) {
+  const [word, setWord] = useState('');
+  const save = async (patch: { caption?: string; details?: string[] }) => {
+    try {
+      onChange((await api.editPlate(photo.id, patch)).photo);
+    } catch (err) {
+      showError(err);
+    }
+  };
+  const tags = photo.detailTags ?? [];
+  const suggestions = (book?.dossier?.details ?? []).filter((t) => !tags.includes(t));
+  const add = (t: string) => {
+    const w = t.trim();
+    if (w && !tags.includes(w)) void save({ details: [...tags, w] });
+  };
+  return (
+    <div className="plate-section">
+      <div className="tag-heading">
+        <span>도판 {pad(index, 2)} · 캡션</span>
+        <span>{photo.plateEdited ? '교정됨' : photo.plateCaption ? 'AI 매칭' : '—'}</span>
+      </div>
+      <TextField
+        key={`c${photo.updatedAt}`}
+        value={photo.plateCaption}
+        placeholder="도판 캡션 — 통합 분석이 메모·음성에서 맞춰 붙입니다 (눌러서 고치기)"
+        className="plate-caption-input"
+        ariaLabel="도판 캡션"
+        onSave={(caption) => save({ caption })}
+      />
+      <div className="plate-chips" aria-label="채집 디테일">
+        {tags.map((t) => (
+          <span key={t} className="tag-chip detail">
+            {t}
+            <button type="button" aria-label={`${t} 떼기`} title={`'${t}' 떼기`} onClick={() => void save({ details: tags.filter((x) => x !== t) })}>
+              ×
+            </button>
+          </span>
+        ))}
+        {suggestions.map((t) => (
+          <button key={`s:${t}`} type="button" className="tag-chip plate-suggest" title="이 도판에 붙이기" onClick={() => add(t)}>
+            + {t}
+          </button>
+        ))}
+        <input
+          className="add-tag-input plate-chip-input"
+          value={word}
+          placeholder="+ 디테일"
+          aria-label="채집 디테일 더하기"
+          onChange={(e) => setWord(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              add(word);
+              setWord('');
+            }
+          }}
+        />
+      </div>
+    </div>
   );
 }

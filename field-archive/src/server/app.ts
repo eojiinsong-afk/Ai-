@@ -10,6 +10,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { PROJECT_ROOT } from './config';
 import { BookNotFoundError } from './db/repo/books';
 import { DuplicatePhotoError, PhotoNotFoundError } from './db/repo/photos';
+import { archiveRoutes } from './routes/archive';
 import { bookRoutes } from './routes/books';
 import { type DemoTimeouts, demoRoutes } from './routes/demo';
 import { exportRoutes, type Revealer } from './routes/exports';
@@ -59,9 +60,11 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   bookRoutes(app, ctx);
   photoRoutes(app, ctx);
   exportRoutes(app, ctx, opts.reveal);
+  archiveRoutes(app, ctx);
 
   // 저장된 사진·썸네일 (data 폴더 밖은 열 수 없음)
-  for (const sub of ['images', 'thumbs'] as const) {
+  for (const sub of ['images', 'thumbs', 'audio'] as const) {
+    fs.mkdirSync(path.join(ctx.config.dataDir, sub), { recursive: true });
     await app.register(fastifyStatic, {
       root: path.join(ctx.config.dataDir, sub),
       prefix: `/files/${sub}/`,

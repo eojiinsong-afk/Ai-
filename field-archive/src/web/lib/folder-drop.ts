@@ -18,7 +18,13 @@ export interface DropGroup<F> {
   files: F[];
   /** 사진이 아니라서 건너뛴 파일 수 (숨김 파일 제외) */
   skipped: number;
+  /** 함께 놓은 음성 메모(.m4a·.mp3·.wav)·글 메모(.txt·.md) — 있을 때만 */
+  side?: F[];
 }
+
+/** 문헌철에 붙는 음성·글 메모 */
+export const SIDE_FILE = /\.(m4a|mp3|wav|aac|txt|md)$/i;
+export const isSideFile = (name: string) => !isHidden(name) && SIDE_FILE.test(name);
 
 /** 사진이 아닌 게 확실한 파일 (영상·보조 파일) — 올리지 않고 건너뛴다 */
 const NOT_PHOTO = /\.(mov|mp4|m4v|avi|mkv|webm|3gp|aae|xmp|json|txt|pdf|zip|thm|lrv)$/i;
@@ -51,14 +57,19 @@ function readAllEntries<F>(dir: EntryLike<F>): Promise<EntryLike<F>[]> {
 const fileOf = <F>(e: EntryLike<F>) => new Promise<F>((resolve, reject) => e.file!(resolve, reject));
 
 /** 폴더 속 파일을 하위 폴더까지 모은다 (이름 순) */
-export async function walkEntry<F extends { name: string }>(entry: EntryLike<F>): Promise<{ files: F[]; skipped: number }> {
+export async function walkEntry<F extends { name: string }>(entry: EntryLike<F>): Promise<{ files: F[]; skipped: number; side?: F[] }> {
   const files: F[] = [];
+  const side: F[] = [];
   let skipped = 0;
   const visit = async (e: EntryLike<F>) => {
     if (isHidden(e.name)) return;
     if (e.isDirectory) {
       for (const child of (await readAllEntries(e)).sort(byName)) await visit(child);
     } else if (e.isFile) {
+      if (isSideFile(e.name)) {
+        side.push(await fileOf(e));
+        return;
+      }
       if (!isUploadCandidate(e.name)) {
         skipped++;
         return;
@@ -67,7 +78,7 @@ export async function walkEntry<F extends { name: string }>(entry: EntryLike<F>)
     }
   };
   await visit(entry);
-  return { files, skipped };
+  return side.length ? { files, skipped, side } : { files, skipped };
 }
 
 /**
@@ -79,7 +90,8 @@ export async function groupDropped<F extends { name: string }>(entries: EntryLik
   const loose: DropGroup<F> = { folderName: null, files: [], skipped: 0 };
   if (entries.length === 0) {
     for (const f of fallbackFiles) {
-      if (isUploadCandidate(f.name)) loose.files.push(f);
+      if (isSideFile(f.name)) (loose.side ??= []).push(f);
+      else if (isUploadCandidate(f.name)) loose.files.push(f);
       else if (!isHidden(f.name)) loose.skipped++;
     }
   }
@@ -91,8 +103,9 @@ export async function groupDropped<F extends { name: string }>(entries: EntryLik
       const r = await walkEntry(e);
       loose.files.push(...r.files);
       loose.skipped += r.skipped;
+      if (r.side) (loose.side ??= []).push(...r.side);
     }
   }
-  if (loose.files.length || loose.skipped) groups.push(loose);
+  if (loose.files.length || loose.skipped || loose.side?.length) groups.push(loose);
   return groups;
 }

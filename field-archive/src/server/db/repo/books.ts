@@ -14,8 +14,35 @@ export interface Book {
   coverPhotoId: string | null;
   description: string;
   locationAddress: unknown | null;
+  /** 9단계: 청구기호 '540.시장-2612-01' */
+  callNumber: string | null;
+  /** 분류명 '시장' */
+  className: string | null;
+  /** 통합 문헌 분석 결과 (서지 항목·3줄 초록·음성 원문) */
+  dossier: Dossier | null;
+  dossierStatus: 'none' | 'processing' | 'done' | 'failed';
+  dossierError: string | null;
+  /** 텍스트 메모 */
+  memo: string;
+  /** 음성 메모 파일 (data 기준 경로) */
+  audioKey: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 서지 항목 — 언급이 없는 칸은 빈 글자 */
+export interface Dossier {
+  title: string;
+  location: string;
+  structure: string;
+  circulation: string;
+  alteration: string;
+  details: string[];
+  /** 3줄 초록: 대상·성격 / 물성·변형 / 채집 요소 */
+  abstract: string[];
+  transcript: string;
+  model: string;
+  analyzedAt: string;
 }
 
 export interface BookSummary extends Book {
@@ -63,6 +90,13 @@ function toBook(r: Row): Book {
     coverPhotoId: (r.cover_photo_id as string | null) ?? null,
     description: r.description as string,
     locationAddress: parseJson(r.location_address_json),
+    callNumber: (r.call_number as string | null) ?? null,
+    className: (r.class_name as string | null) ?? null,
+    dossier: parseJson(r.dossier_json) as Dossier | null,
+    dossierStatus: ((r.dossier_status as string | null) ?? 'none') as Book['dossierStatus'],
+    dossierError: (r.dossier_error as string | null) ?? null,
+    memo: (r.memo_text as string | null) ?? '',
+    audioKey: (r.audio_key as string | null) ?? null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -190,6 +224,7 @@ export function deleteBook(db: Db, dataDir: string, id: string): number {
     fs.rmSync(path.join(dataDir, thumbKeyOf(p.id as string)), { force: true });
   }
   fs.rmSync(path.join(dataDir, 'images', id), { recursive: true, force: true });
+  fs.rmSync(path.join(dataDir, 'audio', id), { recursive: true, force: true });
   return photos.length;
 }
 

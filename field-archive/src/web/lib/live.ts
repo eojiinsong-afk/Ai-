@@ -9,6 +9,8 @@ import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset } from './demo';
 import { useUi } from './store';
 import { useScan } from './scan-store';
 import { useTray } from './tray-store';
+import { useCatalog } from './catalog-store';
+import { play } from './sound';
 
 /** 캐시에 든 사진 하나를 바꿔 끼운다 */
 export function putPhoto(qc: QueryClient, photo: Photo) {
@@ -69,7 +71,22 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       return;
     case 'books-changed':
       void qc.invalidateQueries({ queryKey: ['books'] });
+      void qc.invalidateQueries({ queryKey: ['catalog'] });
       void qc.invalidateQueries({ queryKey: ['book'] });
+      return;
+    case 'dossier':
+      useCatalog.getState().setRunning(e.bookId, false);
+      void qc.invalidateQueries({ queryKey: ['books'] });
+      void qc.invalidateQueries({ queryKey: ['book', e.bookId] });
+      void qc.invalidateQueries({ queryKey: ['catalog'] });
+      void qc.invalidateQueries({ queryKey: ['photo'] }); // 도판 카드의 서지(채집 디테일 제안)
+      if (e.status === 'done') ui.toast(`통합 분석 완료 — ${e.callNumber ?? ''} 서지 카드가 채워졌습니다`);
+      else ui.toast(`통합 분석 실패 — ${e.error ?? ''}`, 'error');
+      return;
+    case 'class-registered':
+      useCatalog.getState().registered(e.name, e.callNumber);
+      play('complete');
+      void qc.invalidateQueries({ queryKey: ['catalog'] });
       return;
     case 'queue': {
       const q = e.event;

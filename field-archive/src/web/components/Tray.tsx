@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { groupByRecord, planPages } from '../../server/export/layout';
-import { api, fileUrl } from '../lib/api';
+import { api, fileUrl, ledgerUrl } from '../lib/api';
 import { useBooks } from '../lib/queries';
 import { pad } from '../lib/records';
 import { showError, useUi } from '../lib/store';
@@ -41,15 +41,15 @@ export function Tray() {
   return (
     <>
       {open && <div className="tray-scrim" onMouseDown={() => t.setOpen(false)} />}
-      <section className={`tray${open ? ' open' : ''}`} aria-label="Share tray">
+      <section className={`tray${open ? ' open' : ''}`} aria-label="열람·복사함">
         {open && <TrayPanel title={title} titles={titles} />}
         <div className="tray-bar">
           <button type="button" className="tray-label" onClick={() => t.setOpen(!open)} aria-expanded={open}>
             <span className="tray-mark" aria-hidden="true" />
-            <span className="eyebrow">SHARE TRAY</span>
+            <span className="eyebrow">열람·복사함</span>
             <strong>{pad(entries.length, 2)}</strong>
             <span className="tray-unit">
-              PHOTOS · {pad(groups.length, 2)} PROJECTS
+              도판 · 문헌철 {pad(groups.length, 2)}
             </span>
           </button>
           <div className="tray-strip" aria-hidden="true">
@@ -63,10 +63,13 @@ export function Tray() {
             </button>
             <button type="button" className="action-btn signal-btn" disabled={!entries.length || busy} onClick={() => void t.makePdf(title)}>
               {busy ? <span className="spinner" /> : <span className="mini-cross" />}
-              {busy ? 'PRESSING PDF…' : 'MAKE PDF'}
+              {busy ? 'PDF 인쇄 중…' : '마이크로피시 PDF'}
             </button>
-            <button type="button" className="action-btn" disabled={!entries.length} onClick={() => t.clear()} title="트레이 비우기">
-              CLEAR
+            <a className={`action-btn${entries.length ? '' : ' disabled'}`} href={entries.length ? ledgerUrl({ photos: entries.map((e) => e.id) }) : undefined} download aria-disabled={!entries.length} title="담은 도판이 속한 문헌철의 기록대장 CSV">
+              ⤓ CSV
+            </a>
+            <button type="button" className="action-btn" disabled={!entries.length} onClick={() => t.clear()} title="열람·복사함 비우기">
+              비우기
             </button>
           </div>
         </div>
@@ -134,12 +137,12 @@ function TrayPanel({ title, titles }: { title: string; titles: Map<string, { tit
         </div>
         <div className="tray-estimate">
           A4 / ≈ {pad(pages, 2)} PAGES
-          <small>{groups.length > 1 ? 'COVER · CONTENTS · DIVIDERS' : 'COVER → PHOTOS'}</small>
+          <small>{groups.length > 1 ? '표지 · 차례 · 서지 카드 · 도판' : '표지 → 서지 카드 → 도판'}</small>
         </div>
       </div>
 
       <div className="tray-groups">
-        {groups.length === 0 && <div className="track-empty">TRAY IS EMPTY / 사진 카드의 + 나 ‘프로젝트 전체 담기’ 로 담아 보세요</div>}
+        {groups.length === 0 && <div className="track-empty">열람·복사함이 비어 있습니다 / 도판 카드의 + 나 ‘문헌철 전체 담기’ 로 담아 보세요</div>}
         {groups.map((g, gi) => {
           const b = titles.get(g.bookId);
           return (

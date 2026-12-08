@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectPanel } from '../components/ProjectPanel';
-import { type BookSummary, fileUrl, type Photo } from '../lib/api';
+import { api, type BookSummary, fileUrl, ledgerUrl, type Photo } from '../lib/api';
 import { createBookForLoose, dropOnLibrary, groupsFromPicked } from '../lib/drop-actions';
 import { useLayoutMode } from '../lib/layout-mode';
 import { type DomainFilter, filterProjects, readPref, savePref } from '../lib/prefs';
@@ -11,6 +11,7 @@ import { showError, useUi } from '../lib/store';
 import { tableLayout } from '../lib/table-layout';
 import { useTableSelection } from '../lib/table-store';
 import { ScanMonitor } from '../components/ScanMonitor';
+import { inClass, useCatalog } from '../lib/catalog-store';
 
 const DOMAINS: ReadonlyArray<[DomainFilter, string]> = [
   ['all', 'ALL'],
@@ -37,7 +38,23 @@ export function TableView() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const all = data?.books ?? [];
-  const books = useMemo(() => sortRecords(filterProjects(all, domain), latestFirst), [all, domain, latestFirst]);
+  const cls = useCatalog((s) => s.filter);
+  const books = useMemo(() => sortRecords(filterProjects(all, domain), latestFirst).filter((b) => inClass(cls, b.className)), [all, domain, latestFirst, cls]);
+  const [airdrop, setAirdrop] = useState(false);
+  const intake = async () => {
+    setAirdrop(true);
+    try {
+      const r = await api.airdropIntake();
+      useUi.getState().toast(`AIRDROP 접수 — 도판 ${r.added}장${r.audio ? ` · 음성 '${r.audio}'` : ''} → 통합 분석을 시작합니다`);
+      useCatalog.getState().setRunning(r.book.id, true);
+      void qc.invalidateQueries({ queryKey: ['books'] });
+      select(r.book.id);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setAirdrop(false);
+    }
+  };
   const byBook = useMemo(() => {
     const m = new Map<string, Photo[]>();
     for (const p of tracks?.items ?? []) {
@@ -64,12 +81,12 @@ export function TableView() {
   const photoCount = books.reduce((n, b) => n + b.photoCount, 0);
 
   return (
-    <section className="screen table-screen" aria-label="TABLE">
+    <section className="screen table-screen" aria-label="서고함">
       <div className="crate-toolbar table-toolbar">
         <div className="left">
-          <span className="label">01 / TABLE</span>
+          <span className="label">01 / 서고함</span>
           <span className="count">
-            {pad(books.length, 2)} <small>PROJECTS · {pad(photoCount, 2)} PHOTOS</small>
+            {pad(books.length, 2)} <small>문헌철 · {pad(photoCount, 2)} 도판</small>
           </span>
           <div className="filter-tabs" role="radiogroup" aria-label="Domain">
             {DOMAINS.map(([d, label]) => (
@@ -81,15 +98,22 @@ export function TableView() {
         </div>
         <div className="right">
           <button className="sort-btn" type="button" onClick={() => setLatestFirst((v) => !v)}>
-            {latestFirst ? 'LATEST FIRST ↕' : 'OLDEST FIRST ↕'}
+            {latestFirst ? '최근 접수순 ↕' : '오래된 순 ↕'}
           </button>
+          <a className="action-btn" href={ledgerUrl({ books: cls === null ? [] : books.map((b) => b.id) })} download title="기록대장 CSV (엑셀에서 바로 열림)">
+            ⤓ 기록대장 CSV
+          </a>
           <button className="action-btn" type="button" onClick={() => folderInput.current?.click()}>
             <span className="mini-cross" />
-            DROP FOLDER
+            폴더 접수
           </button>
-          <button className="action-btn primary" type="button" onClick={() => fileInput.current?.click()}>
+          <button className="action-btn" type="button" onClick={() => fileInput.current?.click()} title="도판 여러 장 + 음성 메모 1개 또는 글 메모(.txt)">
             <span className="mini-cross" />
-            SELECT FILES
+            신규 접수
+          </button>
+          <button className="action-btn primary airdrop-btn" type="button" onClick={() => void intake()} disabled={airdrop} title="최근 10분 안에 받은 폴더(~/Downloads)로 들어온 사진·음성을 새 문헌철로 접수">
+            {airdrop ? <span className="spinner" /> : <span aria-hidden="true">↓</span>}
+            AIRDROP 접수
           </button>
           <input
             ref={folderInput}
@@ -107,7 +131,7 @@ export function TableView() {
             type="file"
             hidden
             multiple
-            accept="image/*,.heic,.heif,.dng"
+            accept="image/*,.heic,.heif,.dng,.m4a,.mp3,.wav,.aac,.txt,.md"
             onChange={(e) => {
               picked(e.target.files);
               e.target.value = '';
@@ -122,12 +146,12 @@ export function TableView() {
         <div className="pane table-pane" aria-label={mode === 'pile' ? 'Photo table' : 'Project index'}>
           {isLoading ? null : all.length === 0 ? (
             <div className="table-empty">
-              <b>DROP YOUR FIELD FOLDERS</b>
-              <span>답사 폴더(YYYY.MM_이름)를 이 창 어디에나 끌어다 놓으면, 사진이 테이블 위에 더미로 쏟아집니다.</span>
-              <span className="muted">ONE FOLDER = ONE PROJECT / JPG · PNG · HEIC · DNG</span>
+              <b>서고가 비어 있습니다 — 신규 접수</b>
+              <span>답사 폴더(YYYY.MM_이름)를 끌어다 놓거나, 아이폰에서 AirDrop 으로 보낸 뒤 [↓ AIRDROP 접수]를 누르세요.</span>
+              <span className="muted">폴더 하나 = 문헌철 하나 / 도판 JPG · PNG · HEIC · DNG + 음성 메모 M4A · 글 메모 TXT</span>
             </div>
           ) : books.length === 0 ? (
-            <div className="table-empty">NO {domain === 'arch' ? 'ARCHITECTURE' : 'EXHIBITION'} PROJECTS ON THE TABLE</div>
+            <div className="table-empty">{cls !== null ? `${cls ? `540.${cls}` : '미분류'} 분류에 해당하는 문헌철이 없습니다` : `NO ${domain === 'arch' ? 'ARCHITECTURE' : 'EXHIBITION'} 문헌철`}</div>
           ) : mode === 'pile' ? (
             <TableCanvas books={books} byBook={byBook} numbers={numbers} projectId={projectId} photoId={photoId} onSelect={select} />
           ) : (
@@ -225,7 +249,7 @@ function TableCanvas({
               <b>{numbers.get(pl.id) ?? '···'}</b>
               <span>{b.title}</span>
               <small>
-                {kindLabel(b.category)} · {pad(pl.total, 2)}
+                {b.callNumber ?? kindLabel(b.category)} · {pad(pl.total, 2)}
                 {pl.total > pl.shown ? ` (+${pl.total - pl.shown})` : ''}
               </small>
             </button>
@@ -252,10 +276,10 @@ function ProjectGrid({ books, byBook, numbers, projectId, onSelect }: { books: B
               ))}
             </span>
             <span className="project-meta">
-              <b>{numbers.get(b.id) ?? '···'}</b>
+              <b>{b.callNumber ?? numbers.get(b.id) ?? '···'}</b>
               <strong>{b.title}</strong>
               <small>
-                {b.visitYm ?? 'UNDATED'} · {kindLabel(b.category)} · {pad(b.photoCount, 2)} PHOTOS{b.pendingCount ? ` · ${b.pendingCount} SCANNING` : ''}
+                {b.visitYm ?? 'UNDATED'} · {b.className ? `540.${b.className}` : kindLabel(b.category)} · 도판 {pad(b.photoCount, 2)}{b.pendingCount ? ` · ${b.pendingCount} SCANNING` : ''}
               </small>
             </span>
           </button>
@@ -296,7 +320,7 @@ function LoosePrompt({ onCreate }: { onCreate: (name: string) => Promise<void> }
         void submit();
       }}
     >
-      <span className="eyebrow section-kicker">NEW PROJECT / {pad(loose.files.length, 2)} PHOTOS</span>
+      <span className="eyebrow section-kicker">신규 문헌철 / 도판 {pad(loose.files.length, 2)}{loose.side?.length ? ` + 메모 ${loose.side.length}` : ''}</span>
       <input
         className="add-tag-input"
         autoFocus
@@ -305,13 +329,13 @@ function LoosePrompt({ onCreate }: { onCreate: (name: string) => Promise<void> }
         onChange={(e) => setName(e.target.value)}
         onFocus={(e) => e.target.select()}
         onKeyDown={(e) => e.key === 'Escape' && setLoose(null)}
-        aria-label="새 프로젝트 이름"
+        aria-label="새 문헌철 이름"
       />
       <button type="submit" className="action-btn signal-btn" disabled={busy || !name.trim()}>
-        {busy && <span className="spinner" />}CREATE PROJECT ↵
+        {busy && <span className="spinner" />}문헌철 만들기 ↵
       </button>
       <button type="button" className="action-btn" onClick={() => setLoose(null)}>
-        CANCEL
+        취소
       </button>
     </form>
   );

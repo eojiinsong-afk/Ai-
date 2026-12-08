@@ -41,6 +41,12 @@ export interface Photo {
   pairingManual: boolean;
   /** 분석 뒤 사람이 제목·설명·글자·태그를 고쳤는지 */
   edited: boolean;
+  /** 9단계: 도판 캡션 (메모에서 뽑은 디테일을 맞춰 붙인 한 줄) */
+  plateCaption: string;
+  /** 채집 요소 칩 */
+  detailTags: string[];
+  /** 사람이 캡션·칩을 고쳤는지 */
+  plateEdited: boolean;
   analysisStatus: AnalysisStatus;
   analysisError: string | null;
   analysisStartedAt: string | null;
@@ -108,6 +114,9 @@ export function toPhoto(r: Row): Photo {
     pairedCaptionPhotoId: (r.paired_caption_photo_id as string | null) ?? null,
     pairingManual: Number(r.pairing_manual ?? 0) === 1,
     edited: Number(r.edited ?? 0) === 1,
+    plateCaption: (r.plate_caption as string | null) ?? '',
+    detailTags: json(r.detail_tags_json, []),
+    plateEdited: Number(r.plate_edited ?? 0) === 1,
     analysisStatus: r.analysis_status as AnalysisStatus,
     analysisError: (r.analysis_error as string | null) ?? null,
     analysisStartedAt: (r.analysis_started_at as string | null) ?? null,

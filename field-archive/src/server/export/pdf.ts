@@ -1,5 +1,5 @@
 /**
- * 공유 PDF 만들기 — 표지(사진 더미) → (2곳 이상이면) 차례 → [칸막이 → 사진 페이지] × 프로젝트.
+ * 열람·복사함 PDF — 표지(사진 더미) → (2곳 이상이면) 차례 → [마이크로피시 서지 카드 → 도판 페이지] × 문헌철.
  * A4 세로, 밝은 종이(기본) 또는 어두운 판. 사진은 저장본(WebP)을 JPEG 로 줄여 넣는다.
  */
 import path from 'node:path';
@@ -55,9 +55,13 @@ interface Palette {
   cobalt: Color;
 }
 const PALETTES: Record<PdfTheme, Palette> = {
-  light: { bg: hex('#F7F6F2'), ink: hex('#07142B'), sub: hex('#56607A'), faint: hex('#9AA1B2'), line: hex('#C9CED9'), panel: hex('#ECEEF3'), signal: hex('#F23920'), cobalt: hex('#145BE8') },
-  dark: { bg: hex('#07142B'), ink: hex('#FFFFFF'), sub: hex('#A9B3C8'), faint: hex('#5E6B86'), line: hex('#22355A'), panel: hex('#0A1D3C'), signal: hex('#F23920'), cobalt: hex('#367BFF') },
+  light: { bg: hex('#F4F1EA'), ink: hex('#24221F'), sub: hex('#6E675C'), faint: hex('#A69F93'), line: hex('#CFC8BA'), panel: hex('#E7E2D7'), signal: hex('#F23920'), cobalt: hex('#145BE8') },
+  dark: { bg: hex('#24221F'), ink: hex('#EBE6DC'), sub: hex('#A69F93'), faint: hex('#6E675C'), line: hex('#4E4A42'), panel: hex('#2F2C28'), signal: hex('#F23920'), cobalt: hex('#367BFF') },
 };
+/** 마이크로피시 카드: 밝은 서지 띠 · 필름 바탕 (판 색과 상관없이 같은 색) */
+const FICHE = { band: hex('#F4F1EA'), bandInk: hex('#24221F'), bandSub: hex('#6E675C'), film: hex('#24221F'), filmEdge: hex('#393530'), filmInk: hex('#EBE6DC'), filmSub: hex('#A69F93') };
+/** PDF 에 늘 찍히는 한글 머리말 (글꼴 잘라 넣기용) */
+const FIXED_KR = 'ARCHIVIST · 건축답사 마이크로필름 서고 청구기호 문헌명 접수일 분류 미분류 3줄 초록 구조·물성 공간·동선 변형·사용흔적 소재지 채집 디테일 도판 음성 원문 필름 미기재 열람·복사함 문헌철 통합 분석 전 연월 매 다음 페이지 — + / 0123456789';
 const WHITE = rgb(1, 1, 1);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
@@ -107,8 +111,32 @@ export function photoRows(photo: Photo, book: Book | undefined, artwork: Artwork
       rows.push(['ARTIST', artwork.artist ?? ''], ['WORK', artwork.work ?? ''], ['YEAR', artwork.year ?? '']);
     } else rows.push(['CAPTION', artwork.raw]);
   }
+  rows.push(['DETAIL', (photo.detailTags ?? []).join(' · ')]);
   rows.push(['NOTE', photo.description]);
   return rows.filter(([, v]) => v.trim() !== '');
+}
+
+/** 도판 캡션: 손으로 고친/AI 가 붙인 캡션 → 사진 제목 → 파일 이름 */
+export const plateCaptionOf = (p: Photo) => p.plateCaption || p.title || p.filename;
+const dateOnly = (at: string | null | undefined) => {
+  const m = at && /^(\d{4})-(\d{2})-(\d{2})/.exec(at);
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : '—';
+};
+
+/** 서지 카드 2열 표 (빈 칸은 '미기재' — 짐작해서 채우지 않는다) */
+export function ficheRows(book: Book, photos: readonly Photo[] = []): Array<[string, string]> {
+  const d = book.dossier;
+  const c = centroid(photos);
+  const where = [d?.location, regionOf(book), c ? coordOf(c.lat, c.lng) : ''].filter(Boolean).join(' / ');
+  const or = (v: string | undefined | null) => (v && v.trim() ? v.trim() : '미기재');
+  return [
+    ['구조·물성', or(d?.structure)],
+    ['공간·동선', or(d?.circulation)],
+    ['소재지', or(where)],
+    ['변형·사용흔적', or(d?.alteration)],
+    ['채집 디테일', or(d?.details.join(' · '))],
+    ['문헌철', `${photos.length || '—'}매 · ${book.visitYm ?? '연월 미기재'}`],
+  ];
 }
 
 export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
@@ -125,14 +153,15 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const allText = [
     input.title,
     input.keywords.join(' '),
-    ...[...input.books.values()].map((b) => `${b.title} ${b.visitYm ?? ''}`),
-    ...input.photos.map((e) => `${e.photo.title} ${e.photo.filename} ${photoRows(e.photo, bookOf(e.photo.bookId), e.artwork).map(([, v]) => v).join(' ')}`),
+    FIXED_KR,
+    ...[...input.books.values()].map((b) => `${b.title} ${b.visitYm ?? ''} ${b.callNumber ?? ''} ${b.className ?? ''} ${b.createdAt} ${ficheRows(b).map(([, v]) => v).join(' ')} ${b.dossier?.abstract.join(' ') ?? ''}`),
+    ...input.photos.map((e) => `${e.photo.title} ${e.photo.plateCaption} ${e.photo.filename} ${photoRows(e.photo, bookOf(e.photo.bookId), e.artwork).map(([, v]) => v).join(' ')}`),
   ].join('\n');
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(input.title);
-  doc.setCreator('FIELD ARCHIVE RECORDS');
-  doc.setProducer('FIELD ARCHIVE RECORDS (local)');
+  doc.setCreator('ARCHIVIST');
+  doc.setProducer('ARCHIVIST · FIELD ARCHIVE (local)');
   doc.setCreationDate(now);
   const bytes = await subsetFonts(allText);
   const fonts = {} as Record<FontRole, PDFFont>;
@@ -247,7 +276,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   // ── 머리줄·꼬리줄 ──
   const chrome = (pg: PDFPage, n: number, right: string) => {
     rect(pg, 0, 0, W, H, { fill: C.bg });
-    text(pg, 'FIELD ARCHIVE RECORDS', M, 22, 7, fonts.display, C.ink, { spacing: 0.6 });
+    text(pg, 'ARCHIVIST', M, 22, 7, fonts.display, C.ink, { spacing: 0.6 });
+    text(pg, '건축답사 마이크로필름 서고', M + 62, 21.5, 7, fonts.kr, C.sub);
     text(pg, right, W - M, 23, 6.5, fonts.mono, C.sub, { align: 'right', spacing: 0.4 });
     hline(pg, M, W - M, 36, C.line);
     hline(pg, M, W - M, H - 30, C.line);
@@ -289,7 +319,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       const J = 300;
       const jx = M;
       const jy = 70;
-      const paper = input.theme === 'dark' ? hex('#1A2C4C') : hex('#E9E4D8');
+      const paper = input.theme === 'dark' ? hex('#393530') : hex('#E7E2D7');
       const edge = input.theme === 'dark' ? C.faint : hex('#B9B2A2');
       for (const [dx, dy, deg] of [
         [34, 14, -7],
@@ -304,13 +334,13 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       text(pg, `${pad(tracks)} PHOTOS`, tx, jy + 58, 7, fonts.mono, C.sub, { spacing: 0.5 });
       text(pg, `${pad(records)} PROJECTS`, tx, jy + 72, 7, fonts.mono, C.sub, { spacing: 0.5 });
       const first = input.photos[0]?.photo;
-      rect(pg, jx, jy, J, J, { fill: hex('#10264A') });
+      rect(pg, jx, jy, J, J, { fill: hex('#2F2C28') });
       const cover = first ? await image(first, 1400, { w: 1, h: 1 }) : null;
       if (cover) pg.drawImage(cover, { x: jx, y: H - jy - J, width: J, height: J });
       rect(pg, jx, jy, J, J, { stroke: C.ink, lw: 0.6 });
       brackets(pg, jx + 8, jy + 8, J - 16, J - 16, WHITE, 12, 0.9);
-      rect(pg, jx + 8, jy + J - 40, J - 16, 32, { fill: rgb(0.02, 0.05, 0.1) });
-      text(pg, 'FIELD ARCHIVE / SHARE', jx + 16, jy + J - 33, 6, fonts.mono, hex('#C8D2E6'), { spacing: 0.5 });
+      rect(pg, jx + 8, jy + J - 40, J - 16, 32, { fill: hex('#24221F') });
+      text(pg, 'ARCHIVIST / 열람·복사함', jx + 16, jy + J - 33, 6, fonts.mono, hex('#A69F93'), { spacing: 0.5 });
       text(pg, `PHOTOS ${pad(tracks)} · PROJECTS ${pad(records)}`, jx + 16, jy + J - 22, 7.5, fonts.display, WHITE, { spacing: 0.4 });
       text(pg, dateLabel(now), jx + J - 16, jy + J - 22, 7.5, fonts.display, WHITE, { align: 'right' });
       // 아래: 제목 · 표
@@ -371,37 +401,77 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const book = recordBooks[gi];
 
     if (item.kind === 'divider') {
-      chrome(pg, n, `PROJECT ${pad(gi + 1)} / ${pad(records)}`);
-      text(pg, `PROJECT / ${pad(gi + 1)} OF ${pad(records)}`, M, 64, 7, fonts.mono, C.signal, { spacing: 0.8 });
-      text(pg, pad(gi + 1), M - 4, 80, 120, fonts.display, C.ink);
-      let y = 226;
-      for (const line of wrap(book?.title ?? '', 28, fonts.krBold, CW, 2)) {
-        text(pg, line, M, y, 28, fonts.krBold, C.ink);
-        y += 36;
+      // ── 마이크로피시 서지 카드 ──
+      chrome(pg, n, `문헌철 ${pad(gi + 1)} / ${pad(records)}`);
+      const call = book?.callNumber ?? '540.미분류';
+      // ① 밝은 서지 띠
+      const bandY = 48;
+      const bandH = 74;
+      rect(pg, M, bandY, CW, bandH, { fill: FICHE.band, stroke: FICHE.bandInk, lw: 0.9 });
+      rect(pg, M, bandY, 5, bandH, { fill: C.signal });
+      text(pg, call, M + 16, bandY + 12, 12, fonts.monoBold, C.signal, { spacing: 0.6 });
+      text(pg, wrap(book?.title ?? '', 19, fonts.krBold, CW - 170, 1)[0] ?? '', M + 16, bandY + 34, 19, fonts.krBold, FICHE.bandInk);
+      text(pg, '접수일', W - M - 14, bandY + 12, 7, fonts.kr, FICHE.bandSub, { align: 'right' });
+      text(pg, dateOnly(book?.createdAt), W - M - 14, bandY + 24, 11, fonts.monoBold, FICHE.bandInk, { align: 'right', spacing: 0.4 });
+      text(pg, '1 / 1', W - M - 14, bandY + 50, 11, fonts.monoBold, FICHE.bandInk, { align: 'right', spacing: 0.6 });
+      text(pg, book?.className ? `분류 540.${book.className}` : '분류 미기재', M + 16, bandY + bandH - 15, 7, fonts.kr, FICHE.bandSub);
+      // 눈금 (띠 아래쪽 가장자리)
+      for (let tx = M + 10; tx < W - M - 4; tx += 12) pg.drawLine({ start: { x: tx, y: H - bandY - bandH }, end: { x: tx, y: H - bandY - bandH + (((tx - M - 10) / 12) % 5 === 0 ? 6 : 3) }, thickness: 0.5, color: FICHE.bandSub });
+
+      // ② 2열 서지 초록표
+      let y = bandY + bandH + 14;
+      text(pg, '3줄 초록', M, y, 7.5, fonts.krBold, C.signal);
+      const abs = book?.dossier?.abstract.filter(Boolean) ?? [];
+      let ay = y + 13;
+      if (!abs.length) {
+        text(pg, '— 통합 분석 전 (미기재)', M, ay, 9, fonts.kr, C.faint);
+        ay += 14;
       }
-      y += 8;
+      for (const [li, line] of abs.slice(0, 3).entries()) {
+        const ls = wrap(line, 9, fonts.kr, CW - 18, 2);
+        text(pg, `${li + 1}`, M, ay, 9, fonts.monoBold, C.signal);
+        ls.forEach((l, k) => text(pg, l, M + 14, ay + k * 13, 9, fonts.kr, C.ink));
+        ay += ls.length * 13 + 3;
+      }
+      y = ay + 4;
       hline(pg, M, W - M, y, C.ink, 0.8);
-      const c = centroid(g.photos.map((e) => e.photo));
-      table(
-        pg,
-        [
-          ['DATE', book?.visitYm ?? 'UNDATED'],
-          ['DOMAIN', domainWord(book?.category)],
-          ['PHOTOS', `${pad(g.photos.length)} IN THIS SHARE`],
-          ['ADDRESS', regionOf(book) ?? '—'],
-          ['COORD', c ? coordOf(c.lat, c.lng) : 'NOT SET'],
-        ],
-        M,
-        y,
-        CW,
-        { keyW: 84, size: 9, maxLines: () => 1, bottom: BOTTOM },
-      );
-      const bandY = 470;
-      const bandH = BOTTOM - bandY - 6;
-      const band = await image(g.photos[0]!.photo, 1600, { w: CW, h: bandH });
-      rect(pg, M, bandY, CW, bandH, { fill: C.panel });
-      if (band) pg.drawImage(band, { x: M, y: H - bandY - bandH, width: CW, height: bandH });
-      brackets(pg, M + 8, bandY + 8, CW - 16, bandH - 16, WHITE, 14, 1);
+      const colW = (CW - 18) / 2;
+      const rows = book ? ficheRows(book, g.photos.map((e) => e.photo)) : [];
+      const half = Math.ceil(rows.length / 2);
+      const tOpt = { keyW: 58, size: 8, maxLines: (k: string) => (k === '채집 디테일' ? 4 : 3), bottom: 470 };
+      const y1 = table(pg, rows.slice(0, half), M, y, colW, tOpt);
+      const y2 = table(pg, rows.slice(half), M + colW + 18, y, colW, tOpt);
+      pg.drawLine({ start: { x: M + colW + 9, y: H - y }, end: { x: M + colW + 9, y: H - Math.max(y1, y2) }, thickness: 0.4, color: C.line });
+
+      // ③ 필름 바탕 + 도판 격자
+      const fy = Math.min(Math.max(y1, y2) + 16, 480);
+      const fh = BOTTOM - fy;
+      rect(pg, M, fy, CW, fh, { fill: FICHE.film });
+      for (let hx = M + 8; hx < W - M - 8; hx += 14) {
+        rect(pg, hx, fy + 4, 7, 4, { fill: FICHE.filmEdge });
+        rect(pg, hx, fy + fh - 8, 7, 4, { fill: FICHE.filmEdge });
+      }
+      text(pg, `${call} · 도판 ${pad(g.photos.length)}매`, M + 12, fy + 14, 6.5, fonts.mono, FICHE.filmSub, { spacing: 0.4 });
+      const plates = g.photos.slice(0, 12);
+      const cols = plates.length <= 4 ? 2 : plates.length <= 9 ? 3 : 4; // 적으면 크게
+      const rowsN = Math.max(1, Math.ceil(plates.length / cols));
+      const gx = 10;
+      const cellW = (CW - 24 - gx * (cols - 1)) / cols;
+      const capH = 16;
+      const cellH = Math.min(cellW * 0.75 + capH, (fh - 40 - (rowsN - 1) * 8) / rowsN);
+      for (let k = 0; k < plates.length; k++) {
+        const p = plates[k]!.photo;
+        const cx = M + 12 + (k % cols) * (cellW + gx);
+        const cy = fy + 26 + Math.floor(k / cols) * (cellH + 8);
+        const ih = cellH - capH;
+        const img = await image(p, 600, { w: cellW, h: ih });
+        rect(pg, cx, cy, cellW, ih, { fill: FICHE.filmEdge });
+        if (img) pg.drawImage(img, { x: cx, y: H - cy - ih, width: cellW, height: ih });
+        brackets(pg, cx + 3, cy + 3, cellW - 6, ih - 6, FICHE.filmInk, 6, 0.6);
+        const cap = wrap(`도판 ${pad(k + 1)} · ${plateCaptionOf(p)}`, 6.5, fonts.kr, cellW, 1)[0] ?? '';
+        text(pg, cap, cx, cy + ih + 4, 6.5, fonts.kr, FICHE.filmInk);
+      }
+      if (g.photos.length > plates.length) text(pg, `+ ${g.photos.length - plates.length}매 다음 페이지`, W - M - 12, fy + 14, 6.5, fonts.kr, FICHE.filmSub, { align: 'right' });
       continue;
     }
 
@@ -409,8 +479,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     chrome(pg, n, pageRight(gi));
     const per = input.perPage;
     const heading = (e: ExportPhoto, idx: number, x: number, y: number, w: number, size: number) => {
-      text(pg, `SCN-${pad(idx + 1, 3)}`, x, y, size * 0.62, fonts.display, C.signal, { spacing: 0.4 });
-      const title = e.photo.title || e.photo.filename;
+      text(pg, `도판 ${pad(idx + 1)}`, x, y, size * 0.62, fonts.krBold, C.signal, { spacing: 0.4 });
+      const title = plateCaptionOf(e.photo);
       const lines = wrap(title, size, fonts.krBold, w, 2);
       lines.forEach((l, li) => text(pg, l, x, y + size * 0.95 + li * size * 1.3, size, fonts.krBold, C.ink));
       return y + size * 0.95 + lines.length * size * 1.3 + 6;

@@ -45,7 +45,7 @@ describe('PDF 짜임', () => {
 
   it('레코드가 1곳이면 표지 → 바로 사진 페이지 (차례·칸막이 없음)', () => {
     const pages = planPages(groupByRecord(photos('A', 5)), 2);
-    expect(pages.map((p) => p.kind)).toEqual(['cover', 'photos', 'photos', 'photos']);
+    expect(pages.map((p) => p.kind)).toEqual(['cover', 'divider', 'photos', 'photos', 'photos']);
     expect(pages.filter((p) => p.kind === 'photos').map((p) => (p.kind === 'photos' ? p.photos.length : 0))).toEqual([2, 2, 1]);
   });
 

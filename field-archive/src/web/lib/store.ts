@@ -40,7 +40,7 @@ interface UiState {
   markDone: (id: string) => void;
 
   // 서재에 폴더 없이 놓은 사진 (책 이름을 물어보는 중)
-  loose: { files: File[]; skipped: number; suggestion: string } | null;
+  loose: { files: File[]; side?: File[]; skipped: number; suggestion: string } | null;
   setLoose: (l: UiState['loose']) => void;
 
   // 알림·확인

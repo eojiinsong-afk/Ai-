@@ -103,18 +103,18 @@ async function seedTwoRecords() {
 }
 
 describe('공유 PDF', () => {
-  it('한 곳이면 표지 → 사진 페이지만, data/exports 에 저장되고 열어 볼 수 있다', async () => {
+  it('한 곳이면 표지 → 서지 카드 → 도판 페이지, data/exports 에 저장되고 열어 볼 수 있다', async () => {
     const { bIds } = await seedTwoRecords();
     const res = await post('/api/exports', { photoIds: bIds, title: '', perPage: 2 });
     expect(res.statusCode).toBe(200);
     const r = res.json();
-    expect(r).toMatchObject({ pages: 3, records: 1, tracks: 3, title: '공간 사옥', missing: [] }); // 표지 1 + 사진 2
+    expect(r).toMatchObject({ pages: 4, records: 1, tracks: 3, title: '공간 사옥', missing: [] }); // 표지 1 + 서지 카드 1 + 도판 2
     expect(r.file).toMatch(/^\d{4}-\d{2}-\d{2}_공간사옥\.pdf$/);
     expect(fs.existsSync(path.join(dataDir, 'exports', r.file))).toBe(true);
     const got = await app.inject({ method: 'GET', url: r.url });
     expect(got.headers['content-type']).toBe('application/pdf');
     expect(got.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(await pageCount(r.url)).toBe(3);
+    expect(await pageCount(r.url)).toBe(4);
     const dl = await app.inject({ method: 'GET', url: `${r.url}?download=1` });
     expect(dl.headers['content-disposition']).toMatch(/^attachment; filename=".+\.pdf"; filename\*=UTF-8''/);
   });
