@@ -171,9 +171,9 @@ async function main() {
       console.log(`  ✘ ${e.filename} — ${e.error}`);
     } else if (e.type === 'paused') {
       console.log(`\n  ⏸ 분석을 멈췄습니다: ${e.reason}`);
-      console.log('    사진은 대기 상태로 남아 있습니다. Ollama 를 켜면 10초 안에 저절로 이어서 분석합니다. (Ctrl+C 로 그만둘 수 있음)\n');
+      console.log('    사진은 대기 상태로 남아 있습니다. npm run keys 로 Gemini 키를 넣으면 이어서 분석할 수 있습니다. (Ctrl+C 로 그만둘 수 있음)\n');
     } else if (e.type === 'resumed') {
-      console.log('  ▶ Ollama 가 다시 켜져서 이어서 분석합니다');
+      console.log('  ▶ Gemini 연결이 돌아와서 이어서 분석합니다');
     } else if (e.type === 'paired') {
       console.log(`    ↔ 작품-캡션 짝 ${e.paired}개 (이번에 ${e.changed}개 바뀜)`);
     }

@@ -9,6 +9,7 @@ import { trainingSystemText } from './archivist/training';
 import { buildApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import { ensureDataDir } from './data-dir';
+import { maskKey } from './env-file';
 import { openDb } from './db/db';
 import { EventBus } from './events/bus';
 import { AnalysisQueue } from './queue/worker';
@@ -49,11 +50,12 @@ async function main() {
   }
   const engine = engineInfo(config);
   console.log(`\n📚 ARCHIVIST · 건축답사 마이크로필름 서고가 켜졌습니다 → ${url}\n   끄려면 이 창에서 Ctrl+C`);
-  console.log(`   ${engine.label}${engine.provider === 'gemini' ? ` (사진 긴 변 ${config.gemini.maxPx}px · 사진·음성이 Google 로 전송됨)` : ' (GEMINI_API_KEY 없음 → 이 컴퓨터의 Ollama)'}`);
-  console.log(`   카카오 지도 키: ${config.kakao.jsKey ? `있음 (${config.kakao.jsKey.slice(0, 4)}…)` : '없음 — .env 의 VITE_KAKAO_JS_KEY'}\n`);
+  console.log(`   ${engine.label} (사진 긴 변 ${config.gemini.maxPx}px · 사진·음성이 Google 로 전송됨)`);
+  console.log(`   Gemini 키: ${engine.hasKey ? `있음 (${maskKey(config.gemini.apiKey)})` : '없음 — 화면 아래 [키 설정] 에서 넣거나, 새 터미널 창에서 npm run keys'}`);
+  console.log(`   카카오 지도 키: ${config.kakao.jsKey ? `있음 (${maskKey(config.kakao.jsKey)})` : '없음 — 화면 아래 [키 설정] 에서 넣어 주세요'}\n`);
 
   queue.start();
-  if (config.ai.warmupOnStart) {
+  if (config.ai.warmupOnStart && engine.hasKey) {
     provider.warmup().then(
       (ms) => console.log(`   AI 준비 완료 (${(ms / 1000).toFixed(1)}초)`),
       (err: Error) => console.log(`   AI 준비 실패: ${err.message} — 화면 위쪽 배지에서 상태를 확인하세요`),

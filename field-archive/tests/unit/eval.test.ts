@@ -378,9 +378,9 @@ describe('시험 실행 (가짜 AI)', () => {
     expect(html).toContain('<th>건축 평균</th><th>전시 평균</th>');
   });
 
-  it('Ollama 가 꺼지면 그 조합은 바로 멈춘다', async () => {
+  it('키가 틀리면 그 조합은 바로 멈춘다', async () => {
     const { photos } = await setup(false);
-    const p = new FakeProvider('qwen3-vl:2b', () => new AnalysisError('ollama_unreachable', '연결할 수 없습니다'));
+    const p = new FakeProvider('qwen3-vl:2b', () => new AnalysisError('no_key', 'Gemini 키가 올바르지 않습니다'));
     const reports = await runEval(photos, defaultCombos('qwen3-vl:2b', { models: ['qwen3-vl:2b'], exhibitionPx: 1280 }).slice(0, 1), {
       vocab,
       analyzeMaxPx: 1024,

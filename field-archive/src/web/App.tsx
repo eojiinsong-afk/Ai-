@@ -1,5 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { KeysModal } from './components/KeysModal';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
 import { Header, StatusBar } from './components/Shell';
 import { PostIt } from './components/PostIt';
@@ -8,6 +9,8 @@ import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
 import { groupDropped } from './lib/folder-drop';
 import { putPhoto, useLive } from './lib/live';
+import { api } from './lib/api';
+import { shouldAutoAsk, takeReopen, useKeys } from './lib/keys-store';
 import { go, type Route, useRoute } from './lib/router';
 import { showError, useUi } from './lib/store';
 import { onUploaded, releasePreview, useUploads } from './lib/uploads';
@@ -39,6 +42,7 @@ export function App() {
 
   // 효과음 (클릭 틱 · 조준 블립 · 스캔 스윕)
   useEffect(() => installUiSounds(), []);
+  useKeyPrompt();
 
   // 레코드 화면에 있으면 검색은 그 레코드 안에서 (IN: … × 로 풀 수 있음)
   const bookId = route.name === 'book' ? route.id : null;
@@ -94,11 +98,26 @@ export function App() {
           </div>
         </div>
       )}
+      <KeysModal />
       <ConfirmModal />
       <Toasts />
       {dragging && <DropOverlay label="추가" sub="사진 · 글 메모(.txt) → 오른쪽 [추가] 칸에 담깁니다 · 폴더 하나 = 서류철 하나 · 열린 서류철 위에 놓으면 그 서류철에" />}
     </>
   );
+}
+
+/** 키 설정 창: 새로 고치기 전에 열려 있었으면 다시 열고, Gemini 키가 없으면 이 탭에서 한 번 저절로 연다 */
+function useKeyPrompt() {
+  const { data } = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 });
+  useEffect(() => {
+    const n = takeReopen();
+    if (!n) return;
+    useKeys.getState().setNotice(n);
+    useKeys.getState().show();
+  }, []);
+  useEffect(() => {
+    if (data && !data.geminiKeySet && !useKeys.getState().open && shouldAutoAsk()) useKeys.getState().show();
+  }, [data]);
 }
 
 /** 창 어디에 끌어 와도 받는다. 끌고 있는 동안 true */

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, isCloudModel, parseConfig } from '../../src/server/config';
+import { ConfigError, parseConfig } from '../../src/server/config';
 import { DATA_SUBDIRS, ensureDataDir } from '../../src/server/data-dir';
 
 describe('설정 읽기', () => {
@@ -12,16 +12,13 @@ describe('설정 읽기', () => {
     expect(c.host).toBe('127.0.0.1');
     expect(c.dataDir).toBe(path.resolve('/proj/data'));
     expect(c.ai).toMatchObject({
-      model: 'qwen3-vl:2b-instruct',
-      keepAlive: '30m',
-      numCtx: 8192,
       numPredict: { 건축: 512, 전시: 1536 },
       repetitionGuard: true,
-      repeatPenalty: 1.1,
+      repeatPenalty: null,
       temperature: 0.2,
-      think: false,
-      ollamaHost: 'http://localhost:11434',
+      timeoutMs: 180_000,
     });
+    expect(c.gemini).toMatchObject({ apiKey: '', model: 'gemini-3.5-flash-lite', baseUrl: 'https://generativelanguage.googleapis.com', maxPx: 1280 });
     expect(c.image).toMatchObject({ analyzeMaxPx: 1024, analyzeMaxPxText: 1280, heicDecoder: 'auto' });
     expect(c.pairingWindowSec).toBe(120);
     expect(c.pdfAuthor).toBe('Eojin SONG');
@@ -29,34 +26,31 @@ describe('설정 읽기', () => {
 
   it('값을 바꿀 수 있다', () => {
     const c = parseConfig(
-      { PORT: '5000', OLLAMA_MODEL: 'qwen3-vl:2b-instruct', OLLAMA_THINK: 'true', OLLAMA_HOST: 'http://127.0.0.1:11434/' },
+      { PORT: '5000', GEMINI_API_KEY: '  AIzaTest  ', GEMINI_MODEL: 'gemini-x', GEMINI_BASE_URL: 'http://127.0.0.1:9/', AI_TEMPERATURE: '0.5' },
       '/proj',
     );
     expect(c.port).toBe(5000);
-    expect(c.ai.model).toBe('qwen3-vl:2b-instruct');
-    expect(c.ai.think).toBe(true);
-    expect(c.ai.ollamaHost).toBe('http://127.0.0.1:11434');
+    expect(c.gemini).toMatchObject({ apiKey: 'AIzaTest', model: 'gemini-x', baseUrl: 'http://127.0.0.1:9' });
+    expect(c.ai.temperature).toBe(0.5);
   });
 
   it('잘못된 값은 한국어로 모아서 알려 준다', () => {
     try {
-      parseConfig({ PORT: '여덟', OLLAMA_THINK: '아마도', HEIC_DECODER: 'magic' }, '/proj');
+      parseConfig({ PORT: '여덟', AI_WARMUP_ON_START: '아마도', HEIC_DECODER: 'magic' }, '/proj');
       expect.unreachable();
     } catch (err) {
       expect(err).toBeInstanceOf(ConfigError);
       const problems = (err as ConfigError).problems.join('\n');
       expect(problems).toContain('PORT');
-      expect(problems).toContain('OLLAMA_THINK');
+      expect(problems).toContain('AI_WARMUP_ON_START');
       expect(problems).toContain('HEIC_DECODER');
     }
   });
 
-  it("':cloud' 모델은 거부한다", () => {
-    expect(isCloudModel('qwen3-vl:235b-cloud')).toBe(true);
-    expect(isCloudModel('gpt-oss:cloud')).toBe(true);
-    expect(isCloudModel('qwen3-vl:2b')).toBe(false);
-    expect(isCloudModel('qwen3-vl:2b-instruct')).toBe(false);
-    expect(() => parseConfig({ OLLAMA_MODEL: 'qwen3-vl:235b-cloud' })).toThrow('외부로 전송');
+  it('예전 Ollama 설정 줄은 무시한다 (14단계: Gemini 하나만)', () => {
+    const c = parseConfig({ AI_PROVIDER: 'ollama', OLLAMA_MODEL: 'qwen3-vl:235b-cloud', OLLAMA_THINK: '아마도' }, '/proj');
+    expect(c.ai).not.toHaveProperty('ollamaHost');
+    expect(c.gemini.model).toBe('gemini-3.5-flash-lite');
   });
 });
 

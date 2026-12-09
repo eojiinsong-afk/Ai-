@@ -1,6 +1,5 @@
 /**
- * AI 연결 틀 — 연결 방식(Ollama 등)을 바꿔 끼울 수 있게 나눠 둔다.
- * 외부 유료 AI 로 자동으로 넘어가는 일은 없다.
+ * AI 연결 틀 — 14단계부터 실제 연결은 Google Gemini 하나뿐이다 (시험에서는 가짜 연결을 끼운다).
  */
 
 export interface VisionRequest {
@@ -52,7 +51,8 @@ export interface VisionResponse {
   stats: VisionStats;
 }
 
-export type ProviderState = 'ready' | 'loaded' | 'not_running' | 'model_missing' | 'error';
+/** no_key = Gemini API 키가 없음 */
+export type ProviderState = 'ready' | 'loaded' | 'no_key' | 'model_missing' | 'error';
 
 export interface ProviderStatus {
   state: ProviderState;
@@ -71,6 +71,8 @@ export interface VisionProvider {
   readonly model: string;
   analyze(req: VisionRequest, signal?: AbortSignal): Promise<VisionResponse>;
   status(): Promise<ProviderStatus>;
-  /** 모델을 메모리에 미리 올린다. 돌려주는 값: 걸린 시간(ms) */
+  /** 연결 확인(예열). 돌려주는 값: 걸린 시간(ms) */
   warmup(): Promise<number>;
+  /** 키·모델을 껐다 켜지 않고 바꾼다 ([키 설정]) */
+  reconfigure?(patch: { apiKey?: string; model?: string }): void;
 }

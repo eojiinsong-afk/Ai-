@@ -212,7 +212,7 @@ export async function runEval(photos: EvalPhoto[], combos: Combo[], deps: Runner
       continue;
     }
     const status = await provider.status();
-    if (status.state === 'not_running' || status.state === 'model_missing') {
+    if (status.state === 'no_key' || status.state === 'model_missing') {
       reports.push({ combo, skipped: status.message, warmupMs: null, runs: [], summary: null });
       log(`  건너뜀: ${status.message}`);
       continue;
@@ -268,8 +268,8 @@ export async function runEval(photos: EvalPhoto[], combos: Combo[], deps: Runner
           thinking: e.thinking || undefined,
         });
         log(`  ${pi + 1}/${photos.length} ${photo.file} — ✘ ${e.message}`);
-        // Ollama 가 꺼지면 이 조합은 더 돌려도 소용없다
-        if (e.code === 'ollama_unreachable') break;
+        // 키가 틀리면 이 조합은 더 돌려도 소용없다
+        if (e.code === 'no_key') break;
       }
     }
 

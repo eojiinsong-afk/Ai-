@@ -291,7 +291,7 @@ function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail;
       </div>
 
       <div className="dossier-foot">
-        <span>ENGINE / {state?.ai.model ?? 'LOCAL'}</span>
+        <span>ENGINE / {state?.ai.model ?? 'GEMINI'}</span>
         <span className="foot-actions">
           <span>{trackStatus(photo)}</span>
           <TrayButton photo={photo} />

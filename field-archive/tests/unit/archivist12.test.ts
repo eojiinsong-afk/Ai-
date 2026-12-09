@@ -97,7 +97,8 @@ describe('Gemini 엔진', () => {
     expect(c.gemini.model).toBe('gemini-3.5-flash-lite');
     expect(engineInfo(c).label).toBe('ENGINE: GEMINI · gemini-3.5-flash-lite');
     expect(analyzeOptionsFrom(c).analyzeMaxPx).toBe(1280);
-    expect(engineInfo(parseConfig({ DATA_DIR: '/tmp/x' })).label).toMatch(/^ENGINE: OLLAMA · /);
+    // 키가 없어도 엔진은 Gemini 하나 (키가 없다는 표시만)
+    expect(engineInfo(parseConfig({ DATA_DIR: '/tmp/x' }))).toMatchObject({ provider: 'gemini', hasKey: false, label: 'ENGINE: GEMINI · gemini-3.5-flash-lite' });
   });
 
   it('Google 이 준 오류 문장을 그대로 기억해 알려 준다', async () => {

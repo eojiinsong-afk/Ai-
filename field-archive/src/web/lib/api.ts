@@ -16,11 +16,26 @@ export type { Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Pho
 /** GET /api/config — 카카오 키 + 분석 엔진 */
 export interface AppConfigInfo {
   kakaoJsKey: string;
-  aiProvider: 'gemini' | 'ollama';
+  aiProvider: 'gemini';
   aiModel: string;
   aiReady: boolean;
   aiMessage: string;
   engineLabel: string;
+  geminiKeySet: boolean;
+  kakaoKeySet: boolean;
+}
+
+/** GET /api/settings/keys — 키는 가린 모양만 온다 */
+export interface KeysInfo {
+  gemini: { set: boolean; masked: string; model: string };
+  kakao: { set: boolean; masked: string };
+  envFile: string;
+  shellOverrides: Array<'GEMINI_API_KEY' | 'VITE_KAKAO_JS_KEY'>;
+  kakaoOrigins: string[];
+}
+export interface KeysSaved extends KeysInfo {
+  saved?: { file: string; created: boolean; keys: string[] };
+  gemini_check: { ok: boolean; message: string } | null;
 }
 
 export class ApiError extends Error {
@@ -83,6 +98,9 @@ export const api = {
   retryFailed: (bookId?: string) => call<{ queued: number }>('POST', '/api/ai/retry-failed', { bookId }),
 
   config: () => call<AppConfigInfo>('GET', '/api/config'),
+  keys: () => call<KeysInfo>('GET', '/api/settings/keys'),
+  saveKeys: (input: { GEMINI_API_KEY?: string; VITE_KAKAO_JS_KEY?: string }) => call<KeysSaved>('POST', '/api/settings/keys', input),
+  checkKeys: () => call<KeysSaved>('POST', '/api/settings/keys/check'),
   demo: () => call<{ snapshot: SnapshotInfo | null; beforeReset: SnapshotInfo | null; busy: 'reset' | 'save' | null }>('GET', '/api/demo'),
   demoReset: (undo = false) => call<{ restored: SnapshotInfo; backup: SnapshotInfo; stoppedAnalysis: string | null }>('POST', '/api/demo/reset', { undo }),
   books: () => call<{ books: BookSummary[] }>('GET', '/api/books'),

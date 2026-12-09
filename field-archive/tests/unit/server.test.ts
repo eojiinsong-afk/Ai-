@@ -303,7 +303,7 @@ describe('검색·상태', () => {
 
 describe('7단계: 지도 설정·동네 이름', () => {
   it('카카오 키가 없으면 빈 글자 + 분석 엔진을 알려 준다 (화면은 도식 지도판)', async () => {
-    expect((await app.inject({ method: 'GET', url: '/api/config' })).json()).toMatchObject({ kakaoJsKey: '', aiProvider: 'ollama', aiReady: true });
+    expect((await app.inject({ method: 'GET', url: '/api/config' })).json()).toMatchObject({ kakaoJsKey: '', aiProvider: 'gemini', aiReady: true, kakaoKeySet: false });
     expect(parseConfig({ DATA_DIR: dataDir, VITE_KAKAO_JS_KEY: 'abc123' }).kakao.jsKey).toBe('abc123');
     expect(parseConfig({ DATA_DIR: dataDir, KAKAO_JS_KEY: 'old-name' }).kakao.jsKey).toBe('old-name');
   });

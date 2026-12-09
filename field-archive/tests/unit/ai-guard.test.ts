@@ -2,13 +2,11 @@
  * 시간 초과 방지 장치 시험: 말 반복 감지기, 답 길이 상한, 끊긴 답 살리기, 재시도, 실패 단서 남기기
  */
 import fs from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { analyzePhoto, SHORT_RETRY_TEMPERATURE } from '../../src/server/ai/analyze';
 import { AnalysisError } from '../../src/server/ai/errors';
-import { describeTimeout, OllamaProvider, type OllamaOptions } from '../../src/server/ai/ollama';
+import type { VisionProvider, VisionRequest, VisionResponse } from '../../src/server/ai/provider';
 import { RepetitionDetector } from '../../src/server/ai/repetition';
 import { closeTruncatedJson, fieldLimitsFor, salvageTruncated } from '../../src/server/ai/schema';
 import { SEED_PATH, Vocabulary, type VocabularyData } from '../../src/server/vocab/vocabulary';
@@ -102,107 +100,43 @@ describe('칸별 글자 수 상한', () => {
   });
 });
 
-describe('최종 기본 설정 (맥북 에어 --tune ④번)', () => {
-  it('기억 8192 · 상한 512/1536 · 반복 감지 · 반복 억제 1.1 · 건축 1024px', async () => {
+describe('최종 기본 설정', () => {
+  it('Gemini 기본 모델 · 상한 512/1536 · 반복 감지 · 사진 긴 변 1280px', async () => {
     const { parseConfig } = await import('../../src/server/config');
     const { analyzeOptionsFrom } = await import('../../src/server/ai');
     const c = parseConfig({}, '/proj');
-    expect(c.ai).toMatchObject({ model: 'qwen3-vl:2b-instruct', numCtx: 8192, numPredict: { 건축: 512, 전시: 1536 }, repetitionGuard: true, repeatPenalty: 1.1 });
-    expect(analyzeOptionsFrom(c)).toMatchObject({ analyzeMaxPx: 1024, analyzeMaxPxText: 1280, repeatPenalty: 1.1, repetitionGuard: true, fieldLimits: true });
-    expect(parseConfig({ OLLAMA_REPEAT_PENALTY: '0' }, '/proj').ai.repeatPenalty).toBeNull();
+    expect(c.gemini).toMatchObject({ apiKey: '', model: 'gemini-3.5-flash-lite', maxPx: 1280 });
+    expect(c.ai).toMatchObject({ temperature: 0.2, timeoutMs: 180_000, numPredict: { 건축: 512, 전시: 1536 }, repetitionGuard: true, repeatPenalty: null });
+    expect(analyzeOptionsFrom(c)).toMatchObject({ analyzeMaxPx: 1280, analyzeMaxPxText: 1280, repetitionGuard: true, fieldLimits: true });
+    // 예전 Ollama 설정 줄이 .env 에 남아 있어도 무시한다 (오류 없이 켜진다)
+    expect(() => parseConfig({ OLLAMA_MODEL: 'qwen3-vl:2b', OLLAMA_NUM_CTX: 'abc', AI_PROVIDER: 'ollama' }, '/proj')).not.toThrow();
   });
 });
 
-describe('시간 초과 원인 나누기', () => {
-  const t = { started: 0, timeoutMs: 120_000 };
-  it('첫 글자도 없음 / 아주 느림 / 생각 글만 / 쓰는 중', () => {
-    const none = describeTimeout({ content: '', thinking: '', tokens: 0, firstTokenAt: null }, { ...t, now: 120_000 });
-    expect(none.code).toBe('timeout');
-    expect(none.detail).toContain('사진을 읽는 단계에서 멈춤');
-
-    const slow = describeTimeout({ content: '{"domain":"건축"', thinking: '', tokens: 200, firstTokenAt: 20_000 }, { ...t, now: 120_000 });
-    expect(slow.code).toBe('slow');
-    expect(slow.detail).toContain('초당 2.0토큰');
-    expect(slow.partial).toBe('{"domain":"건축"');
-
-    const think = describeTimeout({ content: '', thinking: '음… 사진을 보면 '.repeat(100), tokens: 3000, firstTokenAt: 1000 }, { ...t, now: 120_000 });
-    expect(think.detail).toContain('생각 글만');
-    expect(think.thinking.length).toBeGreaterThan(100);
-
-    const writing = describeTimeout({ content: 'x'.repeat(4000), thinking: '', tokens: 3000, firstTokenAt: 1000 }, { ...t, now: 120_000 });
-    expect(writing.code).toBe('timeout');
-    expect(writing.detail).toContain('4000자 쓰는 중');
-  });
-});
-
-// ── 가짜 Ollama (조금씩 보내는 방식) ──
-type Handler = (path: string, body: Record<string, any> | null, res: http.ServerResponse) => unknown;
-let server: http.Server;
-let baseUrl: string;
-let handler: Handler;
-let chats: Array<Record<string, any>>;
-let closedEarly: number;
-
-beforeAll(async () => {
-  server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : null;
-      if (req.url === '/api/chat') chats.push(body);
-      res.on('close', () => {
-        if (!res.writableEnded) closedEarly++;
-      });
-      handler(req.url!, body, res);
-    });
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-afterAll(() => {
-  server.closeAllConnections();
-  server.close();
-});
+// ── 가짜 연결 (메모리 안에서 답을 정해 준다) ──
+type Reply = (req: VisionRequest, n: number) => VisionResponse | Promise<VisionResponse>;
+let reply: Reply;
+let chats: VisionRequest[];
+const fake: VisionProvider = {
+  name: 'fake',
+  model: 'fake-model',
+  async analyze(req) {
+    chats.push(req);
+    return reply(req, chats.length);
+  },
+  async status() {
+    return { state: 'ready', message: 'ok', model: 'fake-model', version: null, loaded: true, loadedUntil: null };
+  },
+  async warmup() {
+    return 0;
+  },
+};
+const answer = (text: string, doneReason = 'stop'): VisionResponse => ({ text, stats: { totalMs: 10, loadMs: 0, promptTokens: 1, outputTokens: 1, doneReason } });
 beforeEach(() => {
   chats = [];
-  closedEarly = 0;
 });
 
-const provider = (o: Partial<OllamaOptions> = {}) =>
-  new OllamaProvider({ host: baseUrl, model: 'qwen3-vl:2b-instruct', keepAlive: '30m', numCtx: 8192, temperature: 0.2, think: false, timeoutMs: 5000, ...o });
-
-const ndjson = (res: http.ServerResponse) => {
-  res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-  return (obj: unknown) => !res.destroyed && res.write(`${JSON.stringify(obj)}\n`);
-};
-
-/** 답을 몇 글자씩 나눠 보낸다 */
-function streamAnswer(res: http.ServerResponse, text: string, final: Record<string, unknown> = {}) {
-  const send = ndjson(res);
-  for (let i = 0; i < text.length; i += 5) send({ message: { role: 'assistant', content: text.slice(i, i + 5) }, done: false });
-  send({ message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', total_duration: 2e9, load_duration: 1e7, prompt_eval_count: 700, prompt_eval_duration: 8e8, eval_count: 120, eval_duration: 1.2e9, ...final });
-  res.end();
-}
-
-/** 같은 말을 끝없이 쓰는 AI */
-function streamForever(res: http.ServerResponse, prefix: string, unit: string) {
-  const send = ndjson(res);
-  send({ message: { role: 'assistant', content: prefix }, done: false });
-  const timer = setInterval(() => {
-    if (res.destroyed) return clearInterval(timer);
-    send({ message: { role: 'assistant', content: unit }, done: false });
-  }, 5);
-  res.on('close', () => clearInterval(timer));
-}
-
 const good = { domain: '건축', ocr_text: '', title: '노출콘크리트 계단실', standard_tags: ['노출콘크리트', '계단실'], extra_tags: [], description: '빛이 번진다.' };
-const showWith = (caps: string[]) => (path: string, res: http.ServerResponse) => {
-  if (path === '/api/show') {
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ capabilities: caps }));
-    return true;
-  }
-  return false;
-};
 
 let photo: Buffer;
 beforeAll(async () => {
@@ -210,118 +144,54 @@ beforeAll(async () => {
 });
 const opts = { analyzeMaxPx: 1024, analyzeMaxPxText: 1280, numPredict: { 건축: 512, 전시: 1536 } };
 
-describe('Ollama 연결 — 조금씩 받기', () => {
-  it('조금씩 받은 답을 이어 붙이고, 걸린 시간을 나눠 기록한다', async () => {
-    handler = (path, _b, res) => showWith(['completion', 'vision'])(path, res) || streamAnswer(res, JSON.stringify(good));
-    const seen: string[] = [];
-    const out = await analyzePhoto(provider(), vocab, photo, '건축', { ...opts, onText: (c) => seen.push(c) });
-    expect(out.result.title).toBe('노출콘크리트 계단실');
-    expect(seen.join('')).toBe(JSON.stringify(good));
-    expect(out.stats).toMatchObject({ totalMs: 2000, promptMs: 800, evalMs: 1200, outputTokens: 120, tokensPerSec: 100, doneReason: 'stop' });
+describe('다시 시도·끊긴 답 살리기 (가짜 연결)', () => {
+  it('보내는 설정: 답 길이 상한(분야별)·칸별 글자 수 상한', async () => {
+    reply = () => answer(JSON.stringify(good));
+    await analyzePhoto(fake, vocab, photo, '전시', opts);
+    expect(chats[0]!.settings).toMatchObject({ numPredict: 1536 });
+    expect((chats[0]!.schema as any).properties.ocr_text.maxLength).toBe(1500);
+    expect(chats[0]!.system).toContain('ocr_text 는 최대 1500자');
   });
 
-  it('instruct 모델(생각 기능 없음)에는 생각 신호를 보내지 않는다', async () => {
-    handler = (path, _b, res) => showWith(['completion', 'vision'])(path, res) || streamAnswer(res, JSON.stringify(good));
-    await analyzePhoto(provider(), vocab, photo, '건축', opts);
-    expect('think' in chats[0]!).toBe(false);
-    handler = (path, _b, res) => showWith(['completion', 'vision', 'thinking'])(path, res) || streamAnswer(res, JSON.stringify(good));
-    await analyzePhoto(provider({ model: 'qwen3-vl:2b' }), vocab, photo, '건축', opts);
-    expect(chats[1]!.think).toBe(false);
-  });
-
-  it('보내는 설정: 답 길이 상한(분야별)·기억·반복 억제·칸별 글자 수 상한', async () => {
-    handler = (path, _b, res) => showWith(['vision'])(path, res) || streamAnswer(res, JSON.stringify(good));
-    await analyzePhoto(provider(), vocab, photo, '전시', { ...opts, numCtx: 16384, repeatPenalty: 1.1 });
-    expect(chats[0]!.stream).toBe(true);
-    expect(chats[0]!.options).toEqual({ num_ctx: 16384, temperature: 0.2, num_predict: 1536, repeat_penalty: 1.1 });
-    expect(chats[0]!.format.properties.ocr_text.maxLength).toBe(1500);
-    expect(chats[0]!.messages[0].content).toContain('ocr_text 는 최대 1500자');
-
-    chats = [];
-    await analyzePhoto(provider(), vocab, photo, '건축', { analyzeMaxPx: 1024, analyzeMaxPxText: 1280, fieldLimits: false });
-    expect(chats[0]!.options).toEqual({ num_ctx: 8192, temperature: 0.2 });
-    expect(chats[0]!.format.properties.ocr_text.maxLength).toBeUndefined();
-  });
-
-  it('Ollama 가 글자 수 상한을 이해하지 못하면 빼고 다시 보낸다', async () => {
-    handler = (path, body, res) => {
-      if (showWith(['vision'])(path, res)) return;
-      if (body!.format.properties.ocr_text.maxLength) return res.writeHead(400).end(JSON.stringify({ error: 'invalid format schema: maxLength' }));
-      streamAnswer(res, JSON.stringify(good));
+  it('말 반복으로 끊기면 짧게 한 번 다시 시도해 성공', async () => {
+    reply = (_r, n) => {
+      if (n === 1) throw new AnalysisError('repetition', '같은 말을 연달아 써서 1.0초에 끊었습니다', { partial: '"노출콘크리트","노출콘크리트"' });
+      return answer(JSON.stringify(good));
     };
-    const out = await analyzePhoto(provider(), vocab, photo, '건축', opts);
-    expect(out.result.title).toBe('노출콘크리트 계단실');
-    expect(chats.map((c) => c.format.properties.ocr_text.maxLength)).toEqual([300, undefined]);
-  });
-
-  it('끝없이 같은 말을 쓰는 AI: 몇 초 안에 끊고, 짧게 한 번 다시 시도해 성공', async () => {
-    let n = 0;
-    handler = (path, _b, res) => {
-      if (showWith(['vision'])(path, res)) return;
-      if (++n === 1) return streamForever(res, '{"domain":"건축","ocr_text":"', '콘크리트 벽에 빛이 스며든다. ');
-      streamAnswer(res, JSON.stringify(good));
-    };
-    const started = Date.now();
     const retries: string[] = [];
-    const out = await analyzePhoto(provider({ timeoutMs: 120_000 }), vocab, photo, '건축', { ...opts, onRetry: (r) => retries.push(r) });
-    expect(Date.now() - started).toBeLessThan(3000);
+    const out = await analyzePhoto(fake, vocab, photo, '건축', { ...opts, onRetry: (r) => retries.push(r) });
     expect(out).toMatchObject({ attempts: 2, retryReason: 'repetition' });
     expect(retries).toEqual(['repetition']);
-    // 다시 시도: 더 짧게, 무작위성 조금 높게
-    expect(chats[1]!.options.temperature).toBe(SHORT_RETRY_TEMPERATURE);
-    expect(chats[1]!.format.properties.ocr_text.maxLength).toBe(100);
-    expect(chats[1]!.messages[0].content).toContain('아주 짧게');
-    // 연결을 끊어 Ollama 도 쓰기를 멈췄다
-    await new Promise((r) => setTimeout(r, 50));
-    expect(closedEarly).toBe(1);
+    expect(chats[1]!.settings?.temperature).toBe(SHORT_RETRY_TEMPERATURE);
+    expect((chats[1]!.schema as any).properties.ocr_text.maxLength).toBe(100);
+    expect(chats[1]!.system).toContain('아주 짧게');
   });
 
   it('다시 시도해도 반복이면 "말 반복" 실패, 끊기기 직전 글을 남긴다', async () => {
-    handler = (path, _b, res) => showWith(['vision'])(path, res) || streamForever(res, '{"domain":"건축","standard_tags":[', '"노출콘크리트",');
-    const err = (await analyzePhoto(provider({ timeoutMs: 120_000 }), vocab, photo, '건축', opts).catch((e) => e)) as AnalysisError;
+    reply = () => {
+      throw new AnalysisError('repetition', '같은 말을 연달아 써서 1.0초에 끊었습니다: "노출콘크리트…"', { partial: '"노출콘크리트","노출콘크리트"' });
+    };
+    const err = (await analyzePhoto(fake, vocab, photo, '건축', opts).catch((e) => e)) as AnalysisError;
     expect(err.code).toBe('repetition');
-    expect(err.stored).toMatch(/^말 반복: 같은 말을 연달아 써서 .*초에 끊었습니다: "노출콘크리트.*\(다시 시도해도 반복\)$/);
+    expect(err.stored).toMatch(/^말 반복: .*\(다시 시도해도 반복\)$/);
     expect(err.partial).toContain('"노출콘크리트","노출콘크리트"');
     expect(chats).toHaveLength(2);
   });
 
-  it('반복 감지기를 끄면 끊지 않는다 (시간 초과까지 감) — 지금 설정 비교용', async () => {
-    handler = (path, _b, res) => showWith(['vision'])(path, res) || streamForever(res, '{"ocr_text":"', '빛이 스며드는 콘크리트 벽. ');
-    const err = (await analyzePhoto(provider({ timeoutMs: 400 }), vocab, photo, '건축', { ...opts, repetitionGuard: false }).catch((e) => e)) as AnalysisError;
-    expect(err.code).toBe('timeout');
-    expect(err.detail).toMatch(/0\.4초 안에 답을 끝내지 못했습니다 \(\d+자 쓰는 중/);
-    expect(err.partial).toContain('빛이 스며드는 콘크리트 벽.');
-  });
-
-  it('생각하는 모델이 생각만 하다 시간 초과: 생각 글을 남긴다', async () => {
-    handler = (path, _b, res) => {
-      if (showWith(['vision', 'thinking'])(path, res)) return;
-      const send = ndjson(res);
-      let i = 0;
-      const timer = setInterval(() => send({ message: { role: 'assistant', content: '', thinking: `생각 ${i++} ` }, done: false }), 5);
-      res.on('close', () => clearInterval(timer));
-    };
-    const err = (await analyzePhoto(provider({ model: 'qwen3-vl:2b', timeoutMs: 300 }), vocab, photo, '건축', opts).catch((e) => e)) as AnalysisError;
-    expect(err.code).toBe('timeout');
-    expect(err.detail).toContain('생각 글만');
-    expect(err.thinking).toContain('생각 0');
-  });
-
   it('답 길이 상한에서 끊김: 설명 칸이면 앞부분을 살려 쓴다', async () => {
-    const cut = JSON.stringify(good).slice(0, -8);
-    handler = (path, _b, res) => showWith(['vision'])(path, res) || streamAnswer(res, cut, { done_reason: 'length' });
-    const out = await analyzePhoto(provider(), vocab, photo, '건축', opts);
+    reply = () => answer(JSON.stringify(good).slice(0, -8), 'length');
+    const out = await analyzePhoto(fake, vocab, photo, '건축', opts);
     expect(out).toMatchObject({ attempts: 1, truncated: true });
     expect(out.result.tags).toEqual(['노출콘크리트', '계단실']);
   });
 
   it('답 길이 상한에서 끊김: 사진 속 글자 칸이면 짧게 다시, 그래도 안 되면 "길이 초과"', async () => {
-    handler = (path, _b, res) => showWith(['vision'])(path, res) || streamAnswer(res, `{"domain":"전시","ocr_text":"${Array.from({ length: 60 }, (_, i) => `${i + 1}번째 줄의 서로 다른 전시 글`).join(' ')}`, { done_reason: 'length' });
-    const err = (await analyzePhoto(provider(), vocab, photo, '전시', opts).catch((e) => e)) as AnalysisError;
+    reply = () => answer(`{"domain":"전시","ocr_text":"${Array.from({ length: 60 }, (_, i) => `${i + 1}번째 줄의 서로 다른 전시 글`).join(' ')}`, 'length');
+    const err = (await analyzePhoto(fake, vocab, photo, '전시', opts).catch((e) => e)) as AnalysisError;
     expect(err.code).toBe('too_long');
     expect(err.stored).toContain('길이 초과: 답 길이 상한(1536토큰)까지');
     expect(err.partial).toContain('60번째 줄');
     expect(chats).toHaveLength(2);
-    expect(chats[1]!.format.properties.ocr_text.maxLength).toBe(600);
+    expect((chats[1]!.schema as any).properties.ocr_text.maxLength).toBe(600);
   });
 });

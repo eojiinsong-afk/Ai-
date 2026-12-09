@@ -6,7 +6,7 @@ export type KakaoLoadFail = 'no_key' | 'script_error' | 'timeout' | 'no_kakao' |
 export type PlaceSearchStatus = 'OK' | 'ZERO_RESULT' | 'ERROR' | 'TIMEOUT' | 'EXCEPTION';
 
 export const LOAD_FAIL_TEXT: Record<KakaoLoadFail, string> = {
-  no_key: '카카오 JavaScript 키가 없습니다 (.env 의 VITE_KAKAO_JS_KEY). 키를 넣고 npm start 로 다시 켜 주세요.',
+  no_key: '카카오 JavaScript 키가 없습니다. 아래 상태 줄의 [키 설정] 에서 넣어 주세요 (껐다 켤 필요 없음).',
   script_error:
     '카카오가 지도 스크립트를 거절했거나 인터넷이 끊겼습니다. ① 키가 JavaScript 키인지 ② 카카오 개발자 콘솔 → 플랫폼 → Web 사이트 도메인에 지금 주소가 있는지 ③ 제품 설정 → 카카오맵 → 사용 설정이 ON 인지 확인해 주세요.',
   timeout: '카카오 지도 응답이 10초 안에 오지 않았습니다 (인터넷·방화벽 확인).',

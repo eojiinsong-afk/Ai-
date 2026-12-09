@@ -1,6 +1,7 @@
 /**
- * 9단계: Google Gemini 연결 (무료 키).
- * .env 에 GEMINI_API_KEY 가 있으면 Ollama 대신 이것을 쓴다. 사진·음성이 Google 로 전송된다.
+ * Google Gemini 연결 (무료 키) — 14단계부터 유일한 분석 엔진. 사진·음성이 Google 로 전송된다.
+ * 키는 .env 의 GEMINI_API_KEY. 화면의 [키 설정] 으로 바꾸면 껐다 켜지 않아도 바로 새 키를 쓴다 (reconfigure).
+ * 키가 없거나 틀리면 'no_key' 오류 → 분석 대기열은 사진을 실패로 쌓지 않고 멈춰 기다린다.
  * 무료 한도(분당 요청 수)를 넘으면 429 가 오는데, 그때는 서버가 알려 준 시간만큼 기다렸다가 다시 보낸다.
  */
 import { AnalysisError } from './errors';
@@ -44,6 +45,9 @@ export function stripJsonFence(text: string): string {
   return m ? m[1]! : t;
 }
 
+/** 키가 없을 때 보여 주는 문장 */
+export const NO_KEY_MESSAGE = 'Gemini API 키가 없습니다 — 아래 상태 줄의 [키 설정] 에서 넣어 주세요 (또는 터미널에서 npm run keys)';
+
 export class GeminiClient {
   /** 마지막 요청이 실패했다면 그 오류 문장 (성공하면 지운다) — 화면 엔진 배지에 그대로 보여 준다 */
   lastError: { message: string; at: string } | null = null;
@@ -54,8 +58,13 @@ export class GeminiClient {
     return this.o.model;
   }
 
+  get hasKey() {
+    return !!this.o.apiKey.trim();
+  }
+
   /** 키·모델 이름 확인 (모델 정보 한 번 읽기). 실패하면 Google 이 준 문장 그대로 */
   async check(signal?: AbortSignal): Promise<{ ok: true; displayName: string | null } | { ok: false; message: string }> {
+    if (!this.hasKey) return { ok: false, message: NO_KEY_MESSAGE };
     const url = `${this.o.baseUrl}/v1beta/models/${encodeURIComponent(this.o.model)}`;
     try {
       const res = await fetch(url, { headers: { 'x-goog-api-key': this.o.apiKey }, signal: signal ?? AbortSignal.timeout(15_000) });
@@ -68,8 +77,8 @@ export class GeminiClient {
       const message =
         res.status === 404
           ? `Gemini 모델 '${this.o.model}' 을 찾을 수 없습니다 (.env 의 GEMINI_MODEL 확인): ${msg}`
-          : res.status === 400 || res.status === 403
-            ? `Gemini 키가 올바르지 않습니다 (.env 의 GEMINI_API_KEY 확인): ${msg}`
+          : res.status === 400 || res.status === 401 || res.status === 403
+            ? `Gemini 키가 올바르지 않습니다 ([키 설정] 에서 다시 넣어 주세요): ${msg}`
             : `Gemini 확인 실패 (HTTP ${res.status}): ${msg}`;
       this.lastError = { message, at: new Date().toISOString() };
       return { ok: false, message };
@@ -94,6 +103,7 @@ export class GeminiClient {
 
   /** 여러 조각(글·사진·음성)을 한 번에 보내 JSON 답을 받는다 */
   private async generateRaw(system: string, parts: GeminiPart[], opts: { signal?: AbortSignal; maxOutputTokens?: number } = {}): Promise<{ text: string; ms: number; inTokens: number | null; outTokens: number | null }> {
+    if (!this.hasKey) throw new AnalysisError('no_key', NO_KEY_MESSAGE);
     const url = `${this.o.baseUrl}/v1beta/models/${encodeURIComponent(this.o.model)}:generateContent`;
     const body = JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
@@ -129,15 +139,10 @@ export class GeminiClient {
       }
       if (!res.ok) {
         const msg = json?.error?.message ?? `HTTP ${res.status}`;
-        const keyBad = res.status === 400 && /api key/i.test(msg);
-        throw new AnalysisError(
-          'provider_error',
-          keyBad || res.status === 403
-            ? `Gemini 키가 올바르지 않습니다 (.env 의 GEMINI_API_KEY 확인): ${msg}`
-            : res.status === 404
-              ? `Gemini 모델 '${this.o.model}' 을 찾을 수 없습니다 (.env 의 GEMINI_MODEL 확인): ${msg}`
-              : `Gemini 오류 (HTTP ${res.status}): ${msg}`,
-        );
+        const keyBad = (res.status === 400 && /api key/i.test(msg)) || res.status === 401 || res.status === 403;
+        if (keyBad) throw new AnalysisError('no_key', `Gemini 키가 올바르지 않습니다 ([키 설정] 에서 다시 넣어 주세요): ${msg}`);
+        if (res.status === 404) throw new AnalysisError('model_missing', `Gemini 모델 '${this.o.model}' 을 찾을 수 없습니다 (.env 의 GEMINI_MODEL 확인): ${msg}`);
+        throw new AnalysisError('provider_error', `Gemini 오류 (HTTP ${res.status}): ${msg}`);
       }
       const cand = json?.candidates?.[0];
       const text = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
@@ -151,12 +156,26 @@ export class GeminiClient {
 /** 사진 한 장 분석(기존 대기열)을 Gemini 로 — VisionProvider 모양 그대로 */
 export class GeminiProvider implements VisionProvider {
   readonly name = 'gemini';
-  readonly client: GeminiClient;
-  constructor(private readonly o: GeminiOptions) {
-    this.client = new GeminiClient(o);
+  private o: GeminiOptions;
+  private _client: GeminiClient;
+  constructor(o: GeminiOptions) {
+    this.o = o;
+    this._client = new GeminiClient(o);
+  }
+  get client(): GeminiClient {
+    return this._client;
   }
   get model() {
     return this.o.model;
+  }
+  get hasKey() {
+    return this._client.hasKey;
+  }
+
+  /** 새 키·모델로 갈아 끼운다 (껐다 켜지 않아도 다음 요청부터 새 키) */
+  reconfigure(patch: { apiKey?: string; model?: string }) {
+    this.o = { ...this.o, ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey.trim() } : {}), ...(patch.model ? { model: patch.model.trim() } : {}) };
+    this._client = new GeminiClient(this.o);
   }
 
   async analyze(req: VisionRequest, signal?: AbortSignal): Promise<VisionResponse> {
@@ -167,6 +186,7 @@ export class GeminiProvider implements VisionProvider {
   }
 
   async status(): Promise<ProviderStatus> {
+    if (!this.hasKey) return { state: 'no_key', message: NO_KEY_MESSAGE, model: this.o.model, version: null, loaded: false, loadedUntil: null };
     const e = this.client.lastError;
     if (e) return { state: 'error', message: e.message, model: this.o.model, version: null, loaded: false, loadedUntil: null };
     return { state: 'ready', message: `ENGINE: GEMINI · ${this.o.model}`, model: this.o.model, version: null, loaded: true, loadedUntil: null };

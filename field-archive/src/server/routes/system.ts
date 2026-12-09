@@ -32,7 +32,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /**
    * 화면이 쓰는 설정 — 카카오 지도 JavaScript 키(브라우저용 키라 화면에 넘겨도 된다. 등록한 사이트 주소에서만 동작)와 분석 엔진.
-   * aiReady: 엔진이 응답할 수 있는 상태인지 (Gemini 는 키가 있으면 준비됨, Ollama 는 실제로 물어본다)
+   * aiReady: Gemini 가 응답할 수 있는 상태인지 (키가 있고 마지막 요청이 실패하지 않았으면 준비됨)
+   * geminiKeySet / kakaoKeySet: 키가 들어 있는지 — 없으면 화면이 [키 설정] 창을 연다
    */
   app.get('/api/config', async () => {
     const engine = engineInfo(ctx.config);
@@ -44,6 +45,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
       aiReady: st.state === 'ready' || st.state === 'loaded',
       aiMessage: st.message,
       engineLabel: engine.label,
+      geminiKeySet: engine.hasKey,
+      kakaoKeySet: !!ctx.config.kakao.jsKey,
     };
   });
 

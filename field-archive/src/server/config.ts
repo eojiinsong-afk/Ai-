@@ -69,11 +69,6 @@ const choice = <T extends string>(fallback: T, options: readonly T[]) =>
       return s;
     });
 
-/** ':cloud' 계열 모델은 외부 서버로 사진을 보내므로 사용 금지 */
-export function isCloudModel(model: string): boolean {
-  return /(^|[:\-])cloud($|[\-:])/i.test(model.trim());
-}
-
 /** GEMINI_MODEL 을 비워 두면 쓰는 모델 */
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -82,19 +77,10 @@ const envSchema = z.object({
   PORT: int(4310, 1, 65535),
   DATA_DIR: str('./data'),
 
-  AI_PROVIDER: choice('ollama', ['ollama'] as const),
-  OLLAMA_HOST: str('http://localhost:11434').pipe(
-    z.string().url({ message: 'http://localhost:11434 같은 주소 형식으로 적어 주세요' }),
-  ),
-  OLLAMA_MODEL: str('qwen3-vl:2b-instruct').refine((m) => !isCloudModel(m), {
-    message: "':cloud' 모델은 사진이 외부로 전송되므로 사용할 수 없습니다. 로컬 모델 이름을 적어 주세요",
-  }),
-  OLLAMA_KEEP_ALIVE: str('30m'),
-  OLLAMA_NUM_CTX: int(8192, 2048, 262144),
-  OLLAMA_REPEAT_PENALTY: num(1.1, 0, 2),
-  OLLAMA_TEMPERATURE: num(0.2, 0, 2),
-  OLLAMA_THINK: bool(false),
-  OLLAMA_TIMEOUT_MS: int(120_000, 5_000, 1_800_000),
+  /** 분석 온도 (낮을수록 같은 답) */
+  AI_TEMPERATURE: num(0.2, 0, 2),
+  /** Gemini 요청 하나의 최대 대기 시간 */
+  AI_TIMEOUT_MS: int(180_000, 5_000, 1_800_000),
   AI_WARMUP_ON_START: bool(true),
   AI_NUM_PREDICT: int(512, 64, 32768),
   AI_NUM_PREDICT_TEXT: int(1536, 64, 32768),
@@ -129,20 +115,14 @@ export interface AppConfig {
   /** 절대 경로 */
   dataDir: string;
   ai: {
-    provider: 'ollama';
-    ollamaHost: string;
-    model: string;
-    keepAlive: string;
-    numCtx: number;
     temperature: number;
-    think: boolean;
     timeoutMs: number;
     warmupOnStart: boolean;
     /** 답 길이 상한 (토큰): 건축 / 전시 */
     numPredict: { 건축: number; 전시: number };
     /** 말 반복 감지기 */
     repetitionGuard: boolean;
-    /** 반복 억제값 (null = 보내지 않음) */
+    /** 반복 억제값 (Gemini 는 보내지 않으므로 항상 null) */
     repeatPenalty: number | null;
   };
   image: {
@@ -154,7 +134,7 @@ export interface AppConfig {
     heicDecoder: 'auto' | 'sips' | 'libheif';
   };
   pairingWindowSec: number;
-  /** GEMINI_API_KEY 가 있으면 Ollama 대신 Gemini 를 쓴다 */
+  /** 분석 엔진 Gemini (키가 비어 있으면 [키 설정] 할 때까지 분석이 멈춰 기다린다) */
   gemini: { apiKey: string; model: string; baseUrl: string; maxPx: number };
   kakao: { jsKey: string; restKey: string };
   pdfAuthor: string;
@@ -180,18 +160,12 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
     port: e.PORT,
     dataDir: path.resolve(projectRoot, e.DATA_DIR),
     ai: {
-      provider: e.AI_PROVIDER,
-      ollamaHost: e.OLLAMA_HOST.replace(/\/+$/, ''),
-      model: e.OLLAMA_MODEL,
-      keepAlive: e.OLLAMA_KEEP_ALIVE,
-      numCtx: e.OLLAMA_NUM_CTX,
-      temperature: e.OLLAMA_TEMPERATURE,
-      think: e.OLLAMA_THINK,
-      timeoutMs: e.OLLAMA_TIMEOUT_MS,
+      temperature: e.AI_TEMPERATURE,
+      timeoutMs: e.AI_TIMEOUT_MS,
       warmupOnStart: e.AI_WARMUP_ON_START,
       numPredict: { 건축: e.AI_NUM_PREDICT, 전시: e.AI_NUM_PREDICT_TEXT },
       repetitionGuard: e.AI_REPETITION_GUARD,
-      repeatPenalty: e.OLLAMA_REPEAT_PENALTY > 0 ? e.OLLAMA_REPEAT_PENALTY : null,
+      repeatPenalty: null,
     },
     image: {
       analyzeMaxPx: e.ANALYZE_MAX_PX,
@@ -208,10 +182,15 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
   };
 }
 
-/** field-archive/.env 를 읽고(없으면 기본값) 설정을 돌려준다. */
-export function loadConfig(projectRoot = PROJECT_ROOT): AppConfig {
+/** field-archive/.env 에 적힌 값만 읽는다 (없으면 빈 묶음) */
+export function readEnvFile(projectRoot = PROJECT_ROOT): Record<string, string> {
   const fileVars: Record<string, string> = {};
   dotenv.config({ path: path.join(projectRoot, '.env'), processEnv: fileVars, quiet: true });
+  return fileVars;
+}
+
+/** field-archive/.env 를 읽고(없으면 기본값) 설정을 돌려준다. */
+export function loadConfig(projectRoot = PROJECT_ROOT): AppConfig {
   // 터미널에서 직접 지정한 값이 .env 보다 우선
-  return parseConfig({ ...fileVars, ...process.env }, projectRoot);
+  return parseConfig({ ...readEnvFile(projectRoot), ...process.env }, projectRoot);
 }

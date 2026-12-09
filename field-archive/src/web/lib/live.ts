@@ -6,6 +6,7 @@ import { type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { BookDetail, LiveEvent, Photo, PhotoDetail, SearchResult } from './api';
 import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset } from './demo';
+import { useKeys } from './keys-store';
 import { useUi } from './store';
 import { useScan } from './scan-store';
 import { useTray } from './tray-store';
@@ -68,6 +69,12 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       return;
     case 'demo-reset':
       reloadAfterDemoReset(e.stoppedAnalysis ? DEMO_NOTICE_STOPPED : undefined);
+      return;
+    case 'settings-changed':
+      void qc.invalidateQueries({ queryKey: ['config'] });
+      void qc.invalidateQueries({ queryKey: ['state'] });
+      void qc.invalidateQueries({ queryKey: ['keys'] });
+      if (e.keys.includes('VITE_KAKAO_JS_KEY') && !useKeys.getState().open) ui.toast('카카오 지도 키가 바뀌었습니다 — 새로 고치면(⌘R) 지도에 반영됩니다');
       return;
     case 'training-changed':
       void qc.invalidateQueries({ queryKey: ['training'] });

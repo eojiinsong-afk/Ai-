@@ -4,8 +4,8 @@
  */
 
 export type AnalysisErrorCode =
-  | 'ollama_unreachable' // Ollama 가 꺼져 있음
-  | 'model_missing' // 모델이 설치되지 않음
+  | 'no_key' // Gemini API 키가 없거나 틀림
+  | 'model_missing' // Gemini 모델 이름이 틀림
   | 'timeout' // 시간 초과
   | 'parse_error' // 답 양식 오류
   | 'image_error' // 사진을 보낼 수 없음
@@ -15,8 +15,8 @@ export type AnalysisErrorCode =
   | 'provider_error'; // 그 밖의 AI 쪽 오류
 
 export const ERROR_LABEL: Record<AnalysisErrorCode, string> = {
-  ollama_unreachable: 'Ollama 미실행',
-  model_missing: '모델 미설치',
+  no_key: 'Gemini 키 문제',
+  model_missing: '모델 없음',
   timeout: '시간 초과',
   parse_error: '답 양식 오류',
   image_error: '사진 오류',
@@ -27,14 +27,14 @@ export const ERROR_LABEL: Record<AnalysisErrorCode, string> = {
 };
 
 export const ERROR_HINT: Record<AnalysisErrorCode, string> = {
-  ollama_unreachable: 'Ollama 앱을 실행한 뒤 "실패한 사진 모두 재시도"를 눌러 주세요',
-  model_missing: '터미널에서 ollama pull 로 모델을 받은 뒤 다시 시도해 주세요',
+  no_key: '아래 상태 줄의 [키 설정] 에서 Gemini API 키를 넣어 주세요 (넣으면 저절로 이어서 분석합니다)',
+  model_missing: '.env 의 GEMINI_MODEL 이름을 확인해 주세요 (비우면 gemini-3.5-flash-lite)',
   timeout: '잠시 뒤 다시 시도해 주세요. 계속되면 npm run ai:try 사진 --live 로 원인을 확인할 수 있습니다',
   parse_error: '다시 시도하면 대부분 해결됩니다',
   image_error: '사진 파일을 확인해 주세요',
   repetition: 'AI 가 같은 말을 되풀이했습니다. 다시 시도해 보고, 계속되면 이 사진은 태그를 직접 붙여 주세요',
   too_long: '사진 속 글자가 아주 많은 사진입니다. 다시 시도해 주세요',
-  slow: '맥 메모리가 부족할 수 있습니다. 다른 앱을 닫고 npm run doctor 로 확인해 주세요',
+  slow: '인터넷 연결을 확인해 주세요',
   provider_error: '잠시 뒤 다시 시도해 주세요',
 };
 

@@ -16,6 +16,8 @@ export type LiveEvent =
   | { type: 'dossier'; bookId: string; status: 'done' | 'failed'; callNumber?: string; error?: string }
   /** 9단계: 서고 색인에 없던 분류가 처음 생김 */
   | { type: 'class-registered'; name: string; callNumber: string; bookId: string }
+  /** 14단계: [키 설정] 으로 키가 바뀜 */
+  | { type: 'settings-changed'; keys: string[] }
   /** 시연 저장본으로 되돌렸다 → 열린 화면은 모두 새로 고친다 */
   | { type: 'demo-reset'; stoppedAnalysis: boolean };
 

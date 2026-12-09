@@ -1,9 +1,9 @@
 /**
  * npm run ai:try <사진> [--전시] [--live] [--model 모델이름] [--free-tags] [--px 768] [--no-guard] [--no-limit]
- * 사진 한 장을 맥의 Ollama 로 분석해 보고 결과와 걸린 시간을 보여 준다. (서재에 등록되지는 않음)
+ * 사진 한 장을 Gemini 로 분석해 보고 결과와 걸린 시간을 보여 준다. (서재에 등록되지는 않음)
  *   --전시        전시 지시문과 1280px 로 분석 (기본은 건축, 1024px)
  *   --live        AI 가 쓰는 글을 실시간으로 흘려 보여 준다 (어디서 멈추는지 확인)
- *   --model       다른 모델로 시험 (예: qwen3-vl:2b)
+ *   --model       다른 Gemini 모델로 시험 (예: gemini-3.5-flash)
  *   --free-tags   표준 태그를 단어장으로 막지 않고 분석 (비교용)
  *   --px N        AI 에 보낼 사진 크기를 바꿔 시험 (예: 768)
  *   --no-guard    말 반복 감지기를 끄고 시험 (반복 고리가 어떻게 이어지는지 그대로 보기)
@@ -51,7 +51,7 @@ function parseArgs(argv: string[]) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.file) {
-    console.log('\n사용법: npm run ai:try ~/Desktop/IMG_1234.HEIC [--전시] [--model qwen3-vl:2b-instruct]\n');
+    console.log('\n사용법: npm run ai:try ~/Desktop/IMG_1234.HEIC [--전시] [--model gemini-3.5-flash]\n');
     process.exitCode = 1;
     return;
   }
@@ -77,7 +77,7 @@ async function main() {
 
   const status = await provider.status();
   console.log(`  상태: ${status.message}`);
-  if (status.state === 'not_running' || status.state === 'model_missing') {
+  if (status.state === 'no_key' || status.state === 'model_missing') {
     process.exitCode = 1;
     return;
   }
@@ -102,7 +102,7 @@ async function main() {
   const dim = (t: string) => `\x1b[2m${t}\x1b[0m`;
   let lastKind: 'answer' | 'thinking' | null = null;
   if (args.live) {
-    console.log(`  설정: 기억 ${config.ai.numCtx} · 답 길이 상한 ${opts.numPredict ? opts.numPredict[args.domain] : '없음'} · 말 반복 감지 ${opts.repetitionGuard ? '켬' : '끔'}`);
+    console.log(`  설정: 사진 긴 변 ${config.gemini.maxPx}px · 답 길이 상한 ${opts.numPredict ? opts.numPredict[args.domain] : '없음'} · 말 반복 감지 ${opts.repetitionGuard ? '켬' : '끔'}`);
     console.log('\n  ── AI 가 쓰는 글 (실시간) ──');
   }
   const sec = (ms: number | null | undefined) => (ms === null || ms === undefined ? '-' : `${(ms / 1000).toFixed(1)}초`);

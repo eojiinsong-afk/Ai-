@@ -2,7 +2,7 @@
  * 9단계: 문헌철 통합 분석 — 사진들 + 음성(또는 텍스트 메모)을 단 1회 요청으로 보내
  * 청구기호 · 서지 항목 · 3줄 초록 · 도판 캡션·채집 칩을 만들어 저장한다.
  *  · Gemini: 사진 여러 장 + 음성 파일을 한 요청에 그대로 넣는다 (음성 받아쓰기 포함)
- *  · Ollama(키 없음): 사진을 번호 붙인 한 장짜리 밀착 인화(contact sheet)로 묶어 보낸다 (음성은 받아쓰지 못함)
+ *  · 그 밖의 연결(시험용 가짜 AI): 사진을 번호 붙인 한 장짜리 밀착 인화(contact sheet)로 묶어 보낸다 (음성은 받아쓰지 못함)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -111,7 +111,7 @@ async function jpegOf(dataDir: string, p: Photo, px: number): Promise<Buffer> {
   return sharp(path.join(dataDir, p.objectKey)).rotate().resize(px, px, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
 }
 
-/** Ollama 용: 번호를 찍은 밀착 인화 한 장 */
+/** 사진 여러 장을 한 번에 못 받는 연결용: 번호를 찍은 밀착 인화 한 장 */
 export async function contactSheet(dataDir: string, photos: Photo[], cell = 360): Promise<Buffer> {
   const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(photos.length))));
   const rows = Math.ceil(photos.length / cols);

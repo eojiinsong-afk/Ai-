@@ -6,7 +6,7 @@ describe('카카오 진단 문구', () => {
     expect(LOAD_FAIL_TEXT.script_error).toContain('사이트 도메인');
     expect(LOAD_FAIL_TEXT.script_error).toContain('카카오맵 → 사용 설정');
     expect(LOAD_FAIL_TEXT.no_services).toContain('libraries=services');
-    expect(LOAD_FAIL_TEXT.no_key).toContain('VITE_KAKAO_JS_KEY');
+    expect(LOAD_FAIL_TEXT.no_key).toContain('[키 설정]');
   });
 
   it('검색 상태를 사람 말로', () => {

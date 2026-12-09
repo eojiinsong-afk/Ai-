@@ -16,7 +16,7 @@ import { AnalysisQueue } from '../../src/server/queue/worker';
 import { VocabularyStore } from '../../src/server/vocab/vocabulary';
 import { screenPrefKeys } from '../../src/web/lib/demo';
 
-/** 느린 가짜 AI: release() 전까지 끝나지 않는다. 진짜 Ollama 연결처럼 멈추라는 신호를 받으면 끊긴다 */
+/** 느린 가짜 AI: release() 전까지 끝나지 않는다. 진짜 Gemini 연결처럼 멈추라는 신호를 받으면 끊긴다 */
 class SlowAi implements VisionProvider {
   readonly name = 'slow';
   readonly model = 'slow-vl';

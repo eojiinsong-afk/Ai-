@@ -1,6 +1,6 @@
 /**
  * 12단계: AI 훈련 — 키워드 사전·금지어·규칙·고정 예시(Few-Shot)를 데이터베이스에 두고,
- * 모든 Gemini/Ollama 지시문에 덧붙인다. 처음 값은 archivist-keyword-vocab.md (training-seed.ts).
+ * 모든 Gemini 지시문에 덧붙인다. 처음 값은 archivist-keyword-vocab.md (training-seed.ts).
  * 데이터베이스 표라서 demo:save / demo:reset 에 자동으로 함께 저장·되돌려진다.
  */
 import { type Db, nowIso, transaction } from '../db/db';

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { analyzePhoto } from '../../src/server/ai/analyze';
 import { AnalysisError, errorCodeFromStored } from '../../src/server/ai/errors';
 import { prepareAnalysisImage } from '../../src/server/ai/image';
-import { OllamaProvider, type OllamaOptions } from '../../src/server/ai/ollama';
+import { GeminiProvider, type GeminiOptions } from '../../src/server/ai/gemini';
 import { cleanDescription, cleanOcr, cleanTitle, postprocess } from '../../src/server/ai/postprocess';
 import { buildPrompt } from '../../src/server/ai/prompts';
 import { buildSlotSchema, parseRawAnalysis, type RawAnalysis } from '../../src/server/ai/schema';
@@ -15,11 +15,12 @@ import { SEED_PATH, Vocabulary, type VocabularyData } from '../../src/server/voc
 const seed = JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')) as VocabularyData;
 const vocab = new Vocabulary(seed);
 
-// ── 가짜 Ollama ──
+// ── 가짜 Gemini ──
 interface Received {
   method: string;
   path: string;
   body: Record<string, unknown> | null;
+  key: string;
 }
 type Handler = (req: Received, res: http.ServerResponse) => unknown;
 
@@ -27,15 +28,15 @@ let server: http.Server;
 let baseUrl: string;
 let handler: Handler;
 let received: Received[];
-/** 분석 요청만 (모델 기능 확인 요청은 빼고) */
-const chats = () => received.filter((r) => r.path === '/api/chat');
+/** 분석 요청만 (키 확인 요청은 빼고) */
+const chats = () => received.filter((r) => r.path.endsWith(':generateContent'));
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => (raw += c));
     req.on('end', async () => {
-      const r: Received = { method: req.method!, path: req.url!, body: raw ? JSON.parse(raw) : null };
+      const r: Received = { method: req.method!, path: req.url!, body: raw ? JSON.parse(raw) : null, key: String(req.headers['x-goog-api-key'] ?? '') };
       received.push(r);
       try {
         await handler(r, res);
@@ -61,15 +62,9 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
-const chatReply = (content: string, extra: Record<string, unknown> = {}) => ({
-  model: 'qwen3-vl:2b',
-  message: { role: 'assistant', content },
-  done: true,
-  total_duration: 3_200_000_000,
-  load_duration: 12_000_000,
-  prompt_eval_count: 812,
-  eval_count: 96,
-  ...extra,
+const chatReply = (content: string) => ({
+  candidates: [{ content: { parts: [{ text: content }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 812, candidatesTokenCount: 96 },
 });
 
 /** 칸 나눠 답하기의 빈 칸들 */
@@ -86,17 +81,8 @@ const goodAnswer: RawAnalysis = {
   description: '천창에서 내려온 빛이 노출콘크리트 벽을 따라 번진다.',
 };
 
-const provider = (o: Partial<OllamaOptions> = {}) =>
-  new OllamaProvider({
-    host: baseUrl,
-    model: 'qwen3-vl:2b',
-    keepAlive: '30m',
-    numCtx: 16384,
-    temperature: 0.2,
-    think: false,
-    timeoutMs: 5000,
-    ...o,
-  });
+const provider = (o: Partial<GeminiOptions> = {}) =>
+  new GeminiProvider({ apiKey: 'test-key-0123456789abcdef', model: 'gemini-test', baseUrl, timeoutMs: 5000, temperature: 0.2, sleep: async () => {}, ...o });
 
 let photo: Buffer;
 beforeAll(async () => {
@@ -252,50 +238,38 @@ describe('분석용 사진', () => {
   });
 });
 
-describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
-  it('보내는 내용: 모델·생각 모드 끔·설정값·양식·사진', async () => {
+describe('Gemini 연결 (가짜 Gemini 로 시험)', () => {
+  it('보내는 내용: 키·지시문·사진·양식', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify(goodAnswer)));
     const out = await analyzePhoto(provider(), vocab, photo, '건축', sizes);
     expect(chats()).toHaveLength(1);
-    const body = chats()[0]!.body!;
-    expect(chats()[0]!.path).toBe('/api/chat');
-    expect(body).toMatchObject({
-      model: 'qwen3-vl:2b',
-      stream: true,
-      think: false,
-      keep_alive: '30m',
-      options: { num_ctx: 16384, temperature: 0.2 },
-    });
-    expect((body.format as any).properties.elements.items.enum).toContain('천창');
-    const messages = body.messages as Array<{ role: string; content: string; images?: string[] }>;
-    expect(messages.map((m) => m.role)).toEqual(['system', 'user']);
-    expect(messages[0]!.content).toContain('건축 답사 사진');
-    expect(messages[1]!.images).toHaveLength(1);
-    const sent = await sharp(Buffer.from(messages[1]!.images![0]!, 'base64')).metadata();
+    const req = chats()[0]!;
+    expect(req.path).toBe('/v1beta/models/gemini-test:generateContent');
+    expect(req.key).toBe('test-key-0123456789abcdef');
+    const body = req.body as any;
+    expect(body.generationConfig).toMatchObject({ responseMimeType: 'application/json', temperature: 0.2 });
+    expect(body.systemInstruction.parts[0].text).toContain('건축 답사 사진');
+    const parts = body.contents[0].parts as Array<{ text?: string; inlineData?: { data: string } }>;
+    const sent = await sharp(Buffer.from(parts[0]!.inlineData!.data, 'base64')).metadata();
     expect([sent.width, sent.height]).toEqual([1024, 768]);
+    expect(parts[1]!.text).toContain('천창');
 
     expect(out.result).toMatchObject({ domain: '건축', title: '노출 콘크리트 계단실', extraTags: ['곡선'] });
     expect(out.attempts).toBe(1);
-    expect(out.stats).toMatchObject({ totalMs: 3200, loadMs: 12, promptTokens: 812, outputTokens: 96 });
+    expect(out.stats).toMatchObject({ promptTokens: 812, outputTokens: 96 });
   });
 
   it('전시 책: 전시 지시문 + 1280px', async () => {
     handler = (_r, res) => json(res, 200, chatReply(JSON.stringify({ ...goodAnswer, domain: '전시' })));
     await analyzePhoto(provider(), vocab, photo, '전시', sizes);
-    const messages = chats()[0]!.body!.messages as Array<{ content: string; images?: string[] }>;
-    expect(messages[0]!.content).toContain('전시 관람 사진');
-    expect((await sharp(Buffer.from(messages[1]!.images![0]!, 'base64')).metadata()).width).toBe(1280);
-  });
-
-  it('태그 자유 양식으로도 보낼 수 있다', async () => {
-    handler = (_r, res) => json(res, 200, chatReply(JSON.stringify(goodAnswer)));
-    await analyzePhoto(provider(), vocab, photo, '건축', { ...sizes, restrictTags: false });
-    expect((chats()[0]!.body!.format as any).properties.materials.items).toEqual({ type: 'string', maxLength: 30 });
+    const body = chats()[0]!.body as any;
+    expect(body.systemInstruction.parts[0].text).toContain('전시 관람 사진');
+    expect((await sharp(Buffer.from(body.contents[0].parts[0].inlineData.data, 'base64')).metadata()).width).toBe(1280);
   });
 
   it('답 양식이 깨지면 한 번 더 묻고, 그래도 깨지면 답 양식 오류', async () => {
     let n = 0;
-    handler = (r, res) => (r.path === '/api/chat' ? json(res, 200, chatReply(++n === 1 ? '{"title": "계단' : JSON.stringify(goodAnswer))) : json(res, 404, {}));
+    handler = (_r, res) => json(res, 200, chatReply(++n === 1 ? '{"title": "계단' : JSON.stringify(goodAnswer)));
     const ok = await analyzePhoto(provider(), vocab, photo, '건축', sizes);
     expect(ok.attempts).toBe(2);
 
@@ -308,22 +282,23 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     expect(chats()).toHaveLength(2);
   });
 
-  it('모델이 없으면 모델 미설치', async () => {
-    handler = (_r, res) => json(res, 404, { error: 'model "qwen3-vl:2b" not found, try pulling it first' });
-    const err = await analyzePhoto(provider(), vocab, photo, '건축', sizes).catch((e) => e);
-    expect(err.code).toBe('model_missing');
-    expect(err.stored).toContain('모델 미설치: ');
-    expect(err.stored).toContain('ollama pull qwen3-vl:2b');
+  it('키가 없으면 보내지도 않고 no_key (대기열이 멈춰 기다린다)', async () => {
+    const err = await analyzePhoto(provider({ apiKey: '' }), vocab, photo, '건축', sizes).catch((e) => e);
+    expect(err.code).toBe('no_key');
+    expect(err.stored).toMatch(/^Gemini 키 문제: .*\[키 설정\]/);
+    expect(received).toHaveLength(0);
   });
 
-  it('Ollama 가 꺼져 있으면 Ollama 미실행', async () => {
-    const closed = http.createServer();
-    await new Promise<void>((r) => closed.listen(0, '127.0.0.1', r));
-    const port = (closed.address() as AddressInfo).port;
-    await new Promise<void>((r) => closed.close(() => r()));
-    const err = await analyzePhoto(provider({ host: `http://127.0.0.1:${port}` }), vocab, photo, '건축', sizes).catch((e) => e);
-    expect(err.code).toBe('ollama_unreachable');
-    expect(err.stored).toMatch(/^Ollama 미실행: /);
+  it('키가 틀리면 no_key, 모델 이름이 틀리면 model_missing — Google 문장 그대로', async () => {
+    handler = (_r, res) => json(res, 400, { error: { message: 'API key not valid. Please pass a valid API key.' } });
+    const bad = await analyzePhoto(provider(), vocab, photo, '건축', sizes).catch((e) => e);
+    expect(bad.code).toBe('no_key');
+    expect(bad.stored).toContain('API key not valid');
+
+    handler = (_r, res) => json(res, 404, { error: { message: 'models/gemini-test is not found' } });
+    const missing = await analyzePhoto(provider(), vocab, photo, '건축', sizes).catch((e) => e);
+    expect(missing.code).toBe('model_missing');
+    expect(missing.stored).toContain('models/gemini-test is not found');
   });
 
   it('제한 시간 안에 답이 없으면 시간 초과', async () => {
@@ -332,64 +307,37 @@ describe('Ollama 연결 (가짜 Ollama 로 시험)', () => {
     };
     const err = await analyzePhoto(provider({ timeoutMs: 300 }), vocab, photo, '건축', sizes).catch((e) => e);
     expect(err.code).toBe('timeout');
-    expect(err.stored).toBe('시간 초과: 0.3초 안에 답이 없었습니다 (첫 글자도 나오지 않음 — 사진을 읽는 단계에서 멈춤)');
-  });
-
-  it('생각 모드를 모르는 모델이면 think 없이 다시 보낸다', async () => {
-    handler = (r, res) =>
-      'think' in r.body! ? json(res, 400, { error: 'model does not support thinking' }) : json(res, 200, chatReply(JSON.stringify(goodAnswer)));
-    const p = provider();
-    const out = await analyzePhoto(p, vocab, photo, '건축', sizes);
-    expect(out.result.title).toBe('노출 콘크리트 계단실');
-    expect(chats().map((r) => 'think' in r.body!)).toEqual([true, false]);
-    // 다음부터는 처음부터 빼고 보낸다
-    await analyzePhoto(p, vocab, photo, '건축', sizes);
-    expect('think' in chats()[2]!.body!).toBe(false);
   });
 
   it('그 밖의 오류는 AI 오류', async () => {
-    handler = (_r, res) => json(res, 500, { error: 'out of memory' });
+    handler = (_r, res) => json(res, 500, { error: { message: 'internal' } });
     const err = await analyzePhoto(provider(), vocab, photo, '건축', sizes).catch((e) => e);
     expect(err.code).toBe('provider_error');
-    expect(err.stored).toContain('out of memory');
+    expect(err.stored).toContain('internal');
   });
 
-  it("':cloud' 모델은 만들 때부터 거부", () => {
-    expect(() => provider({ model: 'qwen3-vl:235b-cloud' })).toThrow('외부로 전송');
-  });
+  it('상태: 키 없음 / 준비됨 / 마지막 오류 — 그리고 키를 갈아 끼우면 바로 준비됨', async () => {
+    const p = provider({ apiKey: '' });
+    expect(await p.status()).toMatchObject({ state: 'no_key' });
+    expect((await p.client.check()).ok).toBe(false);
 
-  it('예열: 빈 메시지 + keep_alive 30m', async () => {
-    handler = (_r, res) => json(res, 200, { model: 'qwen3-vl:2b', done: true, done_reason: 'load' });
-    const ms = await provider().warmup();
-    expect(ms).toBeGreaterThanOrEqual(0);
-    expect(chats()[0]!.body).toEqual({ model: 'qwen3-vl:2b', messages: [], keep_alive: '30m' });
-  });
+    p.reconfigure({ apiKey: 'wrong-key-0123456789xyz' });
+    handler = (r, res) => (r.key === 'good-key-0123456789xyz' ? json(res, 200, { displayName: 'Gemini Test' }) : json(res, 400, { error: { message: 'API key not valid.' } }));
+    const c1 = await p.client.check();
+    expect(c1).toMatchObject({ ok: false });
+    expect(await p.status()).toMatchObject({ state: 'error' });
 
-  it('상태: 꺼짐 / 모델 없음 / 준비됨 / 예열됨', async () => {
-    const closed = provider({ host: 'http://127.0.0.1:1' });
-    expect((await closed.status()).state).toBe('not_running');
-
-    let loaded = false;
-    let models = [{ name: 'qwen3-vl:2b-instruct' }];
-    handler = (r, res) => {
-      if (r.path === '/api/version') return json(res, 200, { version: '0.40.19' });
-      if (r.path === '/api/tags') return json(res, 200, { models });
-      if (r.path === '/api/ps')
-        return json(res, 200, { models: loaded ? [{ name: 'qwen3-vl:2b', expires_at: '2026-12-04T20:00:00+09:00' }] : [] });
-      return json(res, 404, {});
-    };
-    expect(await provider().status()).toMatchObject({ state: 'model_missing', version: '0.40.19' });
-    models = [{ name: 'qwen3-vl:2b' }];
-    expect(await provider().status()).toMatchObject({ state: 'ready', loaded: false });
-    loaded = true;
-    expect(await provider().status()).toMatchObject({ state: 'loaded', loaded: true, loadedUntil: '2026-12-04T20:00:00+09:00', message: 'qwen3-vl:2b 예열됨' });
+    p.reconfigure({ apiKey: '  good-key-0123456789xyz  ' });
+    expect(await p.status()).toMatchObject({ state: 'ready' });
+    expect(await p.client.check()).toEqual({ ok: true, displayName: 'Gemini Test' });
+    expect(received.at(-1)!.path).toBe('/v1beta/models/gemini-test');
   });
 });
 
 describe('오류 기록', () => {
   it('저장된 문장에서 오류 종류를 되찾는다', () => {
     expect(errorCodeFromStored(new AnalysisError('timeout', 'x').stored)).toBe('timeout');
-    expect(errorCodeFromStored('Ollama 미실행: http://localhost:11434 에 연결할 수 없습니다')).toBe('ollama_unreachable');
+    expect(errorCodeFromStored('Gemini 키 문제: Gemini API 키가 없습니다')).toBe('no_key');
     expect(errorCodeFromStored('알 수 없는 문장')).toBeNull();
     expect(errorCodeFromStored(null)).toBeNull();
   });

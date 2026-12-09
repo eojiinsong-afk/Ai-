@@ -256,19 +256,19 @@ describe('분석 대기열', () => {
     expect(countByStatus(db)).toMatchObject({ failed: 1, done: 1 });
   });
 
-  it('Ollama 가 꺼지면 실패로 쌓지 않고 대기로 둔 채 멈췄다가, 켜지면 이어 간다', async () => {
+  it('Gemini 키가 없으면 실패로 쌓지 않고 대기로 둔 채 멈췄다가, 키가 들어오면 이어 간다', async () => {
     await addPhoto('p1');
     await addPhoto('p2');
     await addPhoto('p3');
     const ai = new FakeAi();
-    ai.script = (n) => (n === 2 ? new AnalysisError('ollama_unreachable', 'http://localhost:11434 에 연결할 수 없습니다') : null);
-    ai.state = 'not_running';
+    ai.script = (n) => (n === 2 ? new AnalysisError('no_key', 'Gemini API 키가 없습니다') : null);
+    ai.state = 'no_key';
     const { q, events } = makeQueue(ai, 20);
     q.start();
     await waitFor(() => q.state === 'paused');
     expect(countByStatus(db)).toEqual({ pending: 2, processing: 0, done: 1, failed: 0 });
-    expect(events.find((e) => e.type === 'paused')).toMatchObject({ code: 'ollama_unreachable' });
-    expect(q.pausedBecause).toContain('Ollama 미실행');
+    expect(events.find((e) => e.type === 'paused')).toMatchObject({ code: 'no_key' });
+    expect(q.pausedBecause).toContain('Gemini API 키가 없습니다');
     // 멈춘 동안은 확인만 하고 분석하지 않는다
     await new Promise((r) => setTimeout(r, 80));
     expect(ai.order).toHaveLength(2);

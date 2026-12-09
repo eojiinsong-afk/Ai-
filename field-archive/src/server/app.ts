@@ -17,6 +17,7 @@ import { exportRoutes, type Revealer } from './routes/exports';
 import type { AppContext } from './routes/context';
 import { UserError } from './routes/context';
 import { photoRoutes } from './routes/photos';
+import { settingsRoutes } from './routes/settings';
 import { systemRoutes } from './routes/system';
 import { trainingRoutes } from './routes/training';
 
@@ -32,6 +33,8 @@ export interface BuildOptions {
   reveal?: Revealer;
   /** 시연 되돌리기 기다림 시간 (시험용) */
   demo?: DemoTimeouts;
+  /** [키 설정] 이 키를 적는 .env 가 있는 폴더 (기본: field-archive, 시험에서는 임시 폴더) */
+  envRoot?: string;
 }
 
 const HANGUL = /[가-힣]/;
@@ -58,6 +61,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
 
   demoRoutes(app, ctx, opts.demo); // 맨 먼저: 되돌리는 동안 다른 창구의 바꾸기 요청을 막는 문지기 포함
   systemRoutes(app, ctx);
+  settingsRoutes(app, ctx, opts.envRoot ?? PROJECT_ROOT);
   bookRoutes(app, ctx);
   photoRoutes(app, ctx);
   exportRoutes(app, ctx, opts.reveal);

@@ -1,9 +1,9 @@
 /**
  * npm run eval:ai [--tune] [--models a,b] [--sizes] [--limit N]
  * 시험 사진을 여러 조합으로 분석해 정확도·속도를 비교한다. 정답지가 비어 있어도 비교표는 볼 수 있다.
- *   기본 조합: 설정의 모델(qwen3-vl:2b-instruct) × 태그 막기/자유
+ *   기본 조합: 설정의 Gemini 모델 × 태그 막기/자유
  *   --tune    설정 비교 4조합: ① 처음 설정 ② 안전 설정 ③ ②+건축768px ④ ②+반복억제1.1
- *   --models  여러 모델 비교 (예: --models qwen3-vl:2b-instruct,qwen3-vl:2b)
+ *   --models  여러 모델 비교 (예: --models gemini-3.5-flash-lite,gemini-3.5-flash)
  *   --sizes   전시 사진을 1024px 로도 보내 1280px 와 비교
  *   --limit   앞에서부터 N장만
  */
@@ -67,12 +67,12 @@ async function main() {
   });
 
   const combos = args.tune
-    ? tuneCombos(args.models?.[0] ?? config.ai.model, {
+    ? tuneCombos(args.models?.[0] ?? config.gemini.model, {
         exhibitionPx: config.image.analyzeMaxPxText,
-        numCtx: Math.min(config.ai.numCtx, 8192),
+        numCtx: 8192,
         numPredict: config.ai.numPredict,
       })
-    : defaultCombos(config.ai.model, { models: args.models, withSizes: args.sizes, exhibitionPx: config.image.analyzeMaxPxText });
+    : defaultCombos(config.gemini.model, { models: args.models, withSizes: args.sizes, exhibitionPx: config.image.analyzeMaxPxText });
   if (args.tune) console.log(`설정 비교 — 모델 ${combos[0]!.model} · 태그막기 고정, 설정 4가지`);
   const combosReport = await runEval(photos, combos, {
     vocab,

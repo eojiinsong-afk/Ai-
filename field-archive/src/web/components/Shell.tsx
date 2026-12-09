@@ -6,6 +6,7 @@ import { queueProgress } from '../lib/records';
 import { useCatalog } from '../lib/catalog-store';
 import { useBooks } from '../lib/queries';
 import { go, useRoute } from '../lib/router';
+import { useKeys } from '../lib/keys-store';
 import { useTray } from '../lib/tray-store';
 import { CatalogStrip } from './Catalog';
 import { showError, useUi } from '../lib/store';
@@ -52,6 +53,7 @@ export function StatusBar() {
         FILES {pad2(books.length)} · PLATES {pad2(photos)} · GEO {pad2(places.data?.places.length ?? 0)}/{pad2(books.length)} · BASKET {pad2(tray)}
       </span>
       <span className="sb-spacer" />
+      <KeysButton />
       <button type="button" className={`sb-btn${route.name === 'training' ? ' on' : ''}`} onClick={() => go({ name: 'training' })} aria-haspopup="dialog">
         AI 훈련
       </button>
@@ -62,6 +64,25 @@ export function StatusBar() {
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** [키 설정] — 키가 빠져 있으면 빨간 점과 함께 무엇이 없는지 */
+function KeysButton() {
+  const { data } = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 });
+  const open = useKeys((s) => s.open);
+  const show = useKeys((s) => s.show);
+  const missing = data ? [!data.geminiKeySet && 'GEMINI', !data.kakaoKeySet && 'KAKAO'].filter(Boolean) : [];
+  return (
+    <button
+      type="button"
+      className={`sb-btn keys-btn${open ? ' on' : ''}${missing.length ? ' warn' : ''}`}
+      onClick={show}
+      aria-haspopup="dialog"
+      title={missing.length ? `${missing.join(' · ')} 키가 없습니다 — 눌러서 넣기` : 'Gemini · 카카오 키 설정'}
+    >
+      {missing.length ? <i className="keys-dot" aria-hidden="true" /> : null}키 설정{missing.length ? ' · NO KEY' : ''}
+    </button>
+  );
+}
 
 /** 소리: 효과음(SFX) · 배경음(BGM) 따로 켜고 끄기 + 둘 다 끄기(MUTE) */
 function AudioControls() {
@@ -159,7 +180,7 @@ function AnalysisStatus() {
   );
 }
 
-/** 엔진 표시 — ENGINE: GEMINI · gemini-3.5-flash-lite / ENGINE: OLLAMA. 오류는 API 가 준 말 그대로 (누르면 자세히) */
+/** 엔진 표시 — ENGINE: GEMINI · gemini-3.5-flash-lite. 오류는 Google 이 준 말 그대로 (누르면 자세히) */
 function AiStatus() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['state'], queryFn: api.state, refetchInterval: 15_000 });
@@ -177,13 +198,14 @@ function AiStatus() {
   const ai = data?.ai;
   const paused = data?.queue.state === 'paused';
   const ok = ai && (ai.state === 'ready' || ai.state === 'loaded');
-  const engine = config?.engineLabel ?? (ai ? (ai.model.toLowerCase().includes('gemini') ? `ENGINE: GEMINI · ${ai.model}` : 'ENGINE: OLLAMA') : 'ENGINE: …');
+  const engine = config?.engineLabel ?? (ai ? `ENGINE: GEMINI · ${ai.model}` : 'ENGINE: …');
+  const noKey = ai?.state === 'no_key';
   const stateText = !ai
     ? '…'
-    : paused
-      ? 'PAUSED'
-      : ai.state === 'not_running'
-        ? 'OFF'
+    : noKey
+      ? 'NO KEY'
+      : paused
+        ? 'PAUSED'
         : ai.state === 'model_missing'
           ? 'NO MODEL'
           : ai.state === 'error'
@@ -220,7 +242,7 @@ function AiStatus() {
           <div className="eyebrow">{engine}</div>
           <h4>{ai.model}</h4>
           <p>
-            {paused ? `${data?.queue.pausedBecause ?? ''} — 엔진이 다시 연결되면 10초 안에 저절로 이어서 분석합니다.` : ai.message}
+            {paused ? `${data?.queue.pausedBecause ?? ''} — 키를 고치면 바로 이어서 분석합니다 (사진은 대기로 남아 있음).` : ai.message}
           </p>
           {data && (
             <div className="meta-row">
@@ -231,9 +253,21 @@ function AiStatus() {
             </div>
           )}
           <div className="row">
-            <button type="button" className="action-btn" disabled={busy || !ok} onClick={() => run(api.warmup, 'AI 를 깨웠습니다')}>
-              {busy && <span className="spinner" />}WARM UP
+            <button type="button" className="action-btn" disabled={busy || !ok} onClick={() => run(api.warmup, 'Gemini 연결을 확인했습니다')}>
+              {busy && <span className="spinner" />}CHECK
             </button>
+            {(!ok || paused) && (
+              <button
+                type="button"
+                className="action-btn signal-btn"
+                onClick={() => {
+                  setOpen(false);
+                  useKeys.getState().show();
+                }}
+              >
+                키 설정
+              </button>
+            )}
             {failed > 0 && (
               <button type="button" className="action-btn signal-btn" disabled={busy} onClick={() => run(async () => api.retryFailed(), `실패한 사진 ${failed}장을 다시 분석합니다`)}>
                 RETRY FAILED

@@ -7,8 +7,8 @@
  *  4. 그 책의 작품-캡션 짝을 다시 계산
  *  5. 대기 사진이 없으면 새 사진이 들어올 때까지 쉰다
  *
- * Ollama 가 꺼졌거나 모델이 없으면: 사진을 실패로 쌓지 않고 '대기'로 둔 채 멈춘다.
- * 10초마다 Ollama 를 확인해서 다시 켜지면 저절로 이어 간다.
+ * Gemini 키가 없거나 모델 이름이 틀리면: 사진을 실패로 쌓지 않고 '대기'로 둔 채 멈춘다.
+ * 10초마다 다시 확인해서 키가 들어오면 저절로 이어 간다.
  * 끌 때(stop) 분석 중이던 사진은 '대기'로 되돌린다.
  *
  * 진행 소식(시작·완료·실패·멈춤·다시 시작·쉼)은 on() 으로 받는다. 2단계 화면의 실시간 표시가 이걸 쓴다.
@@ -54,12 +54,12 @@ export interface QueueDeps {
   provider: VisionProvider;
   analyzeOptions: AnalyzeOptions;
   pairingWindowSec: number;
-  /** 멈춘 동안 Ollama 를 다시 확인하는 간격 (기본 10초) */
+  /** 멈춘 동안 AI 연결을 다시 확인하는 간격 (기본 10초) */
   recheckMs?: number;
 }
 
-/** 이 오류들은 사진 탓이 아니라 Ollama 쪽 문제 → 실패로 기록하지 않고 멈춘다 */
-const PAUSE_CODES: AnalysisErrorCode[] = ['ollama_unreachable', 'model_missing'];
+/** 이 오류들은 사진 탓이 아니라 설정 문제 → 실패로 기록하지 않고 멈춘다 */
+const PAUSE_CODES: AnalysisErrorCode[] = ['no_key', 'model_missing'];
 
 /** 기다리기: 시간이 지나거나 wake() 가 불리면 끝난다 */
 class Wakeup {
@@ -144,7 +144,7 @@ export class AnalysisQueue {
     });
   }
 
-  /** 새 사진이 들어왔거나 재시도를 눌렀을 때: 쉬는 중이면 깨우고, 멈춤 중이면 Ollama 를 바로 다시 확인 */
+  /** 새 사진이 들어왔거나 재시도를 눌렀을 때: 쉬는 중이면 깨우고, 멈춤 중이면 AI 연결을 바로 다시 확인 */
   wake(): void {
     this.wakeup.wake();
   }
@@ -244,7 +244,7 @@ export class AnalysisQueue {
       if (!getPhoto(db, id)) return;
       const e = err instanceof AnalysisError ? err : new AnalysisError('provider_error', (err as Error).message);
       if (PAUSE_CODES.includes(e.code)) {
-        // Ollama 쪽 문제: 사진은 대기로 두고 멈춘다
+        // 설정 문제(키 없음 등): 사진은 대기로 두고 멈춘다
         markAnalysisPending(db, id);
         this._state = 'paused';
         this.pauseReason = e.message;
