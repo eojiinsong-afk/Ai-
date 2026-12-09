@@ -3,100 +3,65 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset, takeDemoNotice } from '../lib/demo';
 import { queueProgress } from '../lib/records';
-import { go, hrefOf, type Route, type Section, sectionOf, useRoute } from '../lib/router';
+import { useCatalog } from '../lib/catalog-store';
+import { useBooks } from '../lib/queries';
+import { go, useRoute } from '../lib/router';
+import { useTray } from '../lib/tray-store';
+import { CatalogStrip } from './Catalog';
 import { showError, useUi } from '../lib/store';
 import { useAudio } from '../lib/sound';
 
-/** 12단계: 위쪽 세 원 — 접수(빨강) / 확인(파랑) / 출력(초록). 둥근 것은 이 세 원뿐 */
-const NAV = [
-  { key: 'intake', label: '접수', color: '#E03A2F', route: { name: 'intake' }, hint: '사진 · 녹음 · 메모 · 좌표' },
-  { key: 'view', label: '확인', color: '#1E56C5', route: { name: 'library' }, hint: '서고 · 소재지 · AI 훈련' },
-  { key: 'output', label: '출력', color: '#1E824C', route: { name: 'output' }, hint: 'PDF · CSV' },
-] as const satisfies ReadonlyArray<{ key: Section; label: string; color: string; route: Route; hint: string }>;
-
-/** 확인 아래의 흑백 글자 스위치 */
-const SUB = [
-  { label: '서고', route: { name: 'library' }, on: ['library', 'book', 'tracks'] },
-  { label: '소재지', route: { name: 'map' }, on: ['map'] },
-  { label: 'AI 훈련', route: { name: 'training' }, on: ['training'] },
-] as const satisfies ReadonlyArray<{ label: string; route: Route; on: readonly Route['name'][] }>;
-
-/** 위쪽 고정 바: 글자 상표 / 세 원 / 엔진 표시 · 진행 · 소리 */
-export function TopBar() {
-  const route = useRoute();
-  const section = sectionOf(route);
+/**
+ * 13단계 머리 — 아주 얇게: ARCHIVIST 글자 상표 + 분류 색인(540.○○) + 검색.
+ * 엔진·AI 훈련·소리·개수는 아래 고정 상태 줄(StatusBar)로 내렸다.
+ */
+export function Header() {
   return (
-    <header className="topbar mono-bar">
+    <header className="ws-head">
       <a
-        className="brand"
+        className="ws-brand"
         href="#/"
         aria-label="ARCHIVIST 처음 화면"
         onClick={() => {
           useUi.getState().clearSearch();
-          window.scrollTo({ top: 0 });
+          useCatalog.getState().setFilter(null);
         }}
       >
-        <span className="brand-name">ARCHIVIST</span>
-        <span className="brand-sub">건축답사 마이크로필름 서고</span>
+        ARCHIVIST
       </a>
-
-      <nav className="circle-nav" aria-label="주 메뉴">
-        {NAV.map((n) => (
-          <button
-            key={n.key}
-            type="button"
-            className={`circle-btn${section === n.key ? ' on' : ''}`}
-            aria-current={section === n.key ? 'page' : undefined}
-            title={n.hint}
-            onClick={() => {
-              if (n.key === 'view' && section === 'view') return;
-              go(n.route);
-            }}
-          >
-            <span className="circle" style={{ background: n.color }} aria-hidden="true" />
-            <span className="circle-label">{n.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      <div className="header-tools">
-        <AiStatus />
-        <AnalysisStatus />
-        <AudioControls />
-      </div>
+      <span className="ws-sub">건축답사 마이크로필름 서고</span>
+      <CatalogStrip />
+      <SearchBox />
     </header>
   );
 }
 
-/** 확인 화면 아래 줄: 서고 / 소재지 / AI 훈련 + 검색 */
-export function SubNav() {
+/** 아래 고정 상태 줄: 엔진(오류 그대로) · 분석 진행 · 개수 · [AI 훈련] · 소리 · 시연 초기화 */
+export function StatusBar() {
   const route = useRoute();
-  if (sectionOf(route) !== 'view') return null;
+  const { data } = useBooks();
+  const places = useQuery({ queryKey: ['places'], queryFn: api.places });
+  const tray = useTray((s) => s.entries.length);
+  const books = data?.books ?? [];
+  const photos = books.reduce((n, b) => n + b.photoCount, 0);
   return (
-    <div className="sub-nav">
-      <nav className="text-switch" aria-label="확인">
-        {SUB.map((s) => {
-          const on = (s.on as readonly string[]).includes(route.name);
-          return (
-            <button
-              key={s.label}
-              type="button"
-              className={on ? 'on' : ''}
-              aria-pressed={on}
-              onClick={() => {
-                if (s.route.name === 'library') useUi.getState().clearSearch();
-                go(s.route);
-              }}
-            >
-              {s.label}
-            </button>
-          );
-        })}
-      </nav>
-      <SearchBox route={route} />
-    </div>
+    <footer className="status-bar">
+      <AiStatus />
+      <AnalysisStatus />
+      <span className="sb-counts" title="문헌철 · 도판 · 좌표 · 출력 바구니">
+        FILES {pad2(books.length)} · PLATES {pad2(photos)} · GEO {pad2(places.data?.places.length ?? 0)}/{pad2(books.length)} · BASKET {pad2(tray)}
+      </span>
+      <span className="sb-spacer" />
+      <button type="button" className={`sb-btn${route.name === 'training' ? ' on' : ''}`} onClick={() => go({ name: 'training' })} aria-haspopup="dialog">
+        AI 훈련
+      </button>
+      <AudioControls />
+      <DemoReset />
+    </footer>
   );
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** 소리: 효과음(SFX) · 배경음(BGM) 따로 켜고 끄기 + 둘 다 끄기(MUTE) */
 function AudioControls() {
@@ -123,22 +88,17 @@ function AudioControls() {
 }
 
 /** 통합 검색: 제목·태그·설명·사진 속 글자. ⌘K 로 바로 이동. 레코드 안에서는 그 레코드만 */
-function SearchBox({ route }: { route: Route }) {
+function SearchBox() {
   const q = useUi((s) => s.q);
   const setQ = useUi((s) => s.setQ);
   const clear = useUi((s) => s.clearSearch);
   const [text, setText] = useState(q);
   const input = useRef<HTMLInputElement>(null);
-  const routeRef = useRef(route);
-  routeRef.current = route;
 
   useEffect(() => setText(q), [q]);
   useEffect(() => {
     const t = setTimeout(() => {
       setQ(text);
-      // TABLE·MAP 에서 찾기 시작하면 결과는 SCANS 화면에
-      const r = routeRef.current;
-      if (text.trim() && (r.name === 'library' || r.name === 'map')) go({ name: 'tracks' });
     }, 180);
     return () => clearTimeout(t);
   }, [text, setQ]);
@@ -160,7 +120,7 @@ function SearchBox({ route }: { route: Route }) {
         ref={input}
         className="search-input"
         type="search"
-        placeholder="서지 검색 / 청구기호·키워드"
+        placeholder="SEARCH / 청구기호·키워드·지명"
         autoComplete="off"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -286,25 +246,6 @@ function AiStatus() {
   );
 }
 
-/** 맨 아래 기술 정보 줄 */
-export function SystemFooter() {
-  return (
-    <footer className="system-footer">
-      <div className="left">
-        <span className="footer-mark">✳</span>
-        <span>ARCHIVIST · 건축답사 마이크로필름 서고</span>
-        <span>CLASS 540 / 건축</span>
-      </div>
-      <div className="right">
-        <span>LOCAL-FIRST / 127.0.0.1</span>
-        <span>DATA / ./data</span>
-        <a href={hrefOf({ name: 'library' })}>© 2026 ARCHIVIST</a>
-        <DemoReset />
-      </div>
-    </footer>
-  );
-}
-
 const when = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -355,21 +296,5 @@ function DemoReset() {
       {busy ? <span className="spinner" /> : <i aria-hidden="true">↺</i>}
       {busy ? '초기화 중…' : '시연 서고 초기화'}
     </button>
-  );
-}
-
-/** 화면 맨 위 제목 (시안의 page-heading) */
-export function PageHeading({ kicker, title, accent, after = '', right }: { kicker: string; title: string; accent: string; after?: string; right?: React.ReactNode }) {
-  return (
-    <div className="page-heading">
-      <div>
-        <div className="eyebrow section-kicker">{kicker}</div>
-        <h1>
-          {title} <span>{accent}</span>
-          {after}
-        </h1>
-      </div>
-      {right}
-    </div>
   );
 }

@@ -9,6 +9,8 @@ import { domainWord, pad, stamp, trackStatus } from '../lib/records';
 import { bookHref } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useTray } from '../lib/tray-store';
+import type { AnnotateContext } from '../lib/annotate';
+import { Marked, useMarkContext } from './Marked';
 
 const SHOT_TYPES = ['작품', '작품캡션', '전시서문·월텍스트', '기타 기록', '전시공간'];
 
@@ -58,6 +60,7 @@ function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail;
   const id = photo.id;
   const domain: Domain = photo.domain ?? book?.category ?? '건축';
   const { data: vocab } = useQuery({ queryKey: ['vocab'], queryFn: api.vocab, staleTime: 60_000 });
+  const markCtx = useMarkContext(book);
   const { data: state } = useQuery({ queryKey: ['state'], queryFn: api.state, refetchInterval: 15_000 });
   const fresh = useUi((s) => id in s.justDone);
 
@@ -282,7 +285,7 @@ function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail;
       </div>
 
       <div className="dossier-notes">
-        <NoteField label="DESCRIPTION" value={photo.description} stamp={photo.updatedAt} onSave={(description) => act(() => api.updatePhoto(id, { description }))} />
+        <NoteField label="DESCRIPTION" ctx={markCtx} value={photo.description} stamp={photo.updatedAt} onSave={(description) => act(() => api.updatePhoto(id, { description }))} />
         <CaptionSection data={data} onChange={apply} />
         <NoteField label="OCR TEXT" value={photo.ocrText} stamp={photo.updatedAt} onSave={(ocrText) => act(() => api.updatePhoto(id, { ocrText }))} />
       </div>
@@ -304,29 +307,40 @@ function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail;
   );
 }
 
-function NoteField({ label, value, stamp: s, onSave }: { label: string; value: string; stamp: string; onSave: (v: string) => Promise<void> }) {
+function NoteField({ label, value, stamp: s, onSave, ctx }: { label: string; value: string; stamp: string; onSave: (v: string) => Promise<void>; ctx?: AnnotateContext }) {
+  const [editing, setEditing] = useState(false);
+  // 칠한 글(YAMP)로 보여 주다가 누르면 고치는 칸으로
+  const marked = ctx && value.trim() && !editing;
   return (
     <div className="note">
       <div className="tag-heading">
         <span>{label}</span>
-        <span>⌘↵ SAVE</span>
+        <span>{marked ? 'CLICK TO EDIT' : '⌘↵ SAVE'}</span>
       </div>
-      <TextField key={`${label}${s}`} multiline value={value} placeholder="—" ariaLabel={label} onSave={onSave} />
+      {marked ? (
+        <button type="button" className="marked-view" onClick={() => setEditing(true)} title="눌러서 고치기">
+          <Marked text={value} ctx={ctx} />
+        </button>
+      ) : (
+        <TextField key={`${label}${s}`} multiline autoFocus={editing} value={value} placeholder="—" ariaLabel={label} onSave={onSave} onDone={() => setEditing(false)} />
+      )}
     </div>
   );
 }
 
 /** 누르면 고칠 수 있는 글 칸. 칸을 벗어나거나 Enter(제목) / ⌘Enter(긴 글) 로 저장, Esc 는 되돌리기 */
-function TextField(props: { value: string; placeholder: string; multiline?: boolean; className?: string; ariaLabel: string; onSave: (v: string) => Promise<void> | void }) {
+function TextField(props: { value: string; placeholder: string; multiline?: boolean; autoFocus?: boolean; className?: string; ariaLabel: string; onSave: (v: string) => Promise<void> | void; onDone?: () => void }) {
   const [v, setV] = useState(props.value);
   const save = () => {
     if (v.trim() !== props.value.trim()) void props.onSave(v);
+    props.onDone?.();
   };
   const common = {
     className: `note-field ${props.className ?? ''}`,
     value: v,
     placeholder: props.placeholder,
     onBlur: save,
+    autoFocus: props.autoFocus,
     'aria-label': props.ariaLabel,
   };
   if (props.multiline)
@@ -490,7 +504,7 @@ function TrayButton({ photo }: { photo: Photo }) {
   const inTray = useTray((s) => s.entries.some((e) => e.id === photo.id));
   return (
     <button type="button" className={inTray ? 'on' : ''} onClick={() => useTray.getState().toggle(photo)}>
-      {inTray ? '✓ 열람·복사함' : '+ 열람·복사함'}
+      {inTray ? '✓ 출력 담김' : '+ 출력 담기'}
     </button>
   );
 }

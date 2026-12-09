@@ -20,7 +20,7 @@ const two = (n: number) => String(n).padStart(2, '0');
 const defaultTitle = (d = new Date()) => `접수 ${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 
 /**
- * 접수 (빨강) — 사진 끌어 놓기 · 파일/폴더 고르기 + 맥북 마이크 녹음 + 글 메모 + 좌표(선택).
+ * 13단계 3열 · 추가 / Intake — 사진 끌어 놓기 · 파일/폴더 고르기 + 맥북 마이크 녹음 + 글 메모 + 좌표(선택).
  * [접수 · 분석 시작] 을 누르면 문헌철을 만들고 → 사진 올리기 → 녹음·메모·좌표 저장 → 올리기가 끝나면 통합 분석.
  */
 export function IntakeView() {
@@ -30,6 +30,8 @@ export function IntakeView() {
   const [rec, setRec] = useState<Recording | null>(null);
   const [geo, setGeo] = useState<LatLng | null>(null);
   const [busy, setBusy] = useState(false);
+  // 접수가 끝나면 녹음기를 새것으로 (지난 녹음이 남지 않게)
+  const [round, setRound] = useState(0);
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -65,6 +67,7 @@ export function IntakeView() {
       setMemo('');
       setRec(null);
       setGeo(null);
+      setRound((n) => n + 1);
       go({ name: 'book', id: book.id });
     } catch (err) {
       showError(err);
@@ -74,10 +77,13 @@ export function IntakeView() {
   };
 
   return (
-    <section className="screen intake-screen" aria-label="접수">
-      <header className="mono-head">
-        <h1>접수</h1>
-        <p>사진 · 녹음 · 메모 · 좌표를 한 번에 — 하나의 문헌철이 됩니다</p>
+    <div className="intake-screen">
+      <header className="col-head">
+        <span className="col-no">03</span>
+        <h2>
+          추가 <small>/ Intake</small>
+        </h2>
+        <span className="col-meta">사진 · 녹음 · 메모 → 서류철 하나</span>
       </header>
 
       <div className="intake-grid">
@@ -150,7 +156,7 @@ export function IntakeView() {
           </label>
           <div className="field">
             <span>녹음 — 맥북 마이크</span>
-            <Recorder busy={busy} onRecorded={setRec} onCleared={() => setRec(null)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} />
+            <Recorder key={round} busy={busy} onRecorded={setRec} onCleared={() => setRec(null)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} />
           </div>
           <label className="field">
             <span>메모</span>
@@ -161,11 +167,11 @@ export function IntakeView() {
             <GeoInput value={geo} live onSave={setGeo} onClear={() => setGeo(null)} />
           </div>
           <button type="button" className="submit-btn" onClick={() => void submit()} disabled={busy || empty}>
-            {busy && <span className="spinner" />}접수 · 분석 시작
+            {busy && <span className="spinner" />}추가 · 분석 시작
           </button>
           <p className="fine">사진은 올라가는 대로 하나씩 읽고, 모두 올라가면 사진 + 녹음 + 메모를 한 번에 AI 에게 보내 청구기호 · 키워드 · 초록을 만듭니다.</p>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

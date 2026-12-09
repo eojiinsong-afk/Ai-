@@ -1,18 +1,22 @@
 /**
- * 12단계: 편집 디자인 A4 세로 PDF — 완전한 흑백 (#FFFFFF 종이 · #000000 글자, 따뜻한 색 없음).
+ * 13단계: '스캔한 서류철' 모양의 A4 세로 PDF — 무채색.
+ *   · 모든 페이지 위: 겹쳐 꽂힌 서류철 3장의 계단식 색인 탭 (맨 앞 탭 = 청구기호, 가운데 = 분류, 뒤 = ARCHIVIST)
+ *   · 모든 페이지 왼쪽: 은은한 바인더 펀치 구멍 3개
  *   ① 요약 페이지: 문헌철마다 청구기호 · 3줄 초록 · 서지 항목 (넘치면 다음 페이지로)
- *   ② 도판 페이지: 한 페이지에 사진 2장, 한 장이 A4 의 절반을 꽉 채운다 (비율 유지, 가운데 잘라 채우기)
- *      · 사진 왼쪽 위: 흰 바탕 + 1pt 검은 테두리 라벨 상자 (청구기호 · 도판 번호 · 캡션 · 키워드)
- *      · 사진 오른쪽 아래: © 2026 EOJIN. All rights reserved. (작은 흰 상자 + 0.75pt 테두리)
+ *   ② 도판 페이지: 한 페이지에 사진 2장을 위아래로, 한 장이 A4 의 거의 절반 (가운데 잘라 채우기)
+ *      · 사진 왼쪽 위: 흰(#FFFFFF) 바탕 · 모서리 0 · 1pt 검은 테두리 라벨 상자 (청구기호 · 도판 번호 · 키워드)
+ *      · 사진 오른쪽 아래: © 2026 EOJIN. All rights reserved.
  *   ③ 마지막: 필름 밀착 인화 페이지 (#141414 바탕 + A1, A2 … 좌표)
- * 글꼴: Noto Sans KR (한글) + Jost (Futura 계열, 영문·숫자) — 글자마다 알맞은 글꼴로 나눠 찍는다.
+ * 글꼴: 청구기호·탭·날짜·좌표는 타자기체 Courier (PDF 기본 글꼴, 따로 넣을 파일 없음),
+ *       본문은 Noto Sans KR (한글) + Jost (Futura 계열) — 글자마다 알맞은 글꼴로 나눠 찍는다.
  */
 import path from 'node:path';
 import fontkit from '@pdf-lib/fontkit';
-import { type Color, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb } from 'pdf-lib';
+import { type Color, PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 import type { Book } from '../db/repo/books';
 import type { Photo } from '../db/repo/photos';
+import { CLASS_PREFIX } from '../archivist/catalog';
 import { type FontRole, subsetFonts } from './fonts';
 import { type ArtworkInfo, chunk, groupByRecord, type PdfTheme, type PerPage, periodOf } from './layout';
 
@@ -50,12 +54,19 @@ export const PAGE_W = 595.28;
 export const PAGE_H = 841.89;
 const W = PAGE_W;
 const H = PAGE_H;
-const M = 18; // 바깥 여백 (사진을 크게)
-const TOP = 26; // 머리줄 아래
-const BOTTOM = H - 22; // 꼬리줄 위
+const BODY_L = 14; // 맨 앞 서류철 왼쪽 끝
+const BODY_R = W - 14; // 오른쪽 끝
+/** 계단식 탭: 뒤 → 가운데 → 앞 서류철의 윗변 */
+const STEPS = [20, 27, 34] as const;
+const TAB_H = 15;
+const HOLE_X = 27; // 펀치 구멍 가운데
+const M = 44; // 왼쪽 여백 (펀치 구멍 오른쪽)
+const MR = 22; // 오른쪽 여백
+const TOP = 54; // 탭 머리 아래
+const BOTTOM = H - 26; // 꼬리줄 위
 const GAP = 10; // 사진 두 장 사이
-/** 도판 한 칸 (A4 의 절반) */
-export const SLOT = { x: M, w: W - M * 2, h: (BOTTOM - TOP - GAP) / 2 };
+/** 도판 한 칸 (A4 의 거의 절반) */
+export const SLOT = { x: M, w: W - M - MR, h: (BOTTOM - TOP - GAP) / 2 };
 
 const grey = (v: number) => rgb(v / 255, v / 255, v / 255);
 /** 완전한 무채색만 (R = G = B) */
@@ -69,6 +80,16 @@ const PAPER = grey(255);
 const FILM = grey(20); // #141414
 const FILM_EDGE = grey(34);
 const FILM_SUB = grey(170);
+/** 서류철 종이: 맨 앞 #FAFAF8, 뒤로 갈수록 조금 진하게 */
+const FOLDER = rgb(250 / 255, 250 / 255, 248 / 255);
+const FOLDER_MID = rgb(240 / 255, 240 / 255, 236 / 255);
+const FOLDER_BACK = rgb(228 / 255, 228 / 255, 224 / 255);
+const HOLE = rgb(232 / 255, 232 / 255, 228 / 255);
+const HOLE_EDGE = grey(150);
+
+/** Courier(WinAnsi)로 찍을 수 있는 글자 — 나머지(한글 등)는 Noto Sans KR 로 */
+const MONO_EXTRA = new Set([...'©°·—–…×'].map((c) => c.codePointAt(0)!));
+const monoOk = (cp: number) => (cp >= 0x20 && cp <= 0x7e) || MONO_EXTRA.has(cp);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const stamp = (at: string | null) => {
@@ -179,16 +200,28 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const F = {} as Record<FontRole, PDFFont>;
   for (const role of Object.keys(bytes) as FontRole[]) F[role] = await doc.embedFont(bytes[role].bytes, { subset: bytes[role].subset });
   const latinSet = new Set(F.sans.getCharacterSet());
+  const courier = await doc.embedFont(StandardFonts.Courier);
+  const courierBold = await doc.embedFont(StandardFonts.CourierBold);
 
-  type Weight = 'regular' | 'medium' | 'bold';
+  /** mono · monoBold = 타자기체 (청구기호·탭·날짜·좌표·도장) */
+  type Weight = 'regular' | 'medium' | 'bold' | 'mono' | 'monoBold';
   const latinFont = (w: Weight) => (w === 'bold' ? F.sansBold : w === 'medium' ? F.sansMed : F.sans);
-  const krFont = (w: Weight) => (w === 'regular' ? F.kr : F.krBold);
-  /** 글자를 글꼴별 조각으로: 한글·없는 글자는 Noto Sans KR, 나머지는 Jost */
+  const krFont = (w: Weight) => (w === 'regular' || w === 'mono' ? F.kr : F.krBold);
+  /** 글자를 글꼴별 조각으로: 한글·없는 글자는 Noto Sans KR, 나머지는 Jost 또는 Courier */
   const runs = (s: string, w: Weight): Array<{ t: string; f: PDFFont }> => {
     const out: Array<{ t: string; f: PDFFont }> = [];
+    const mono = w === 'mono' || w === 'monoBold';
     for (const ch of s.normalize('NFC')) {
       const cp = ch.codePointAt(0)!;
-      const f = !isKorean(cp) && (latinSet.has(cp) || ch === ' ') ? latinFont(w) : krFont(w);
+      const f = mono
+        ? monoOk(cp)
+          ? w === 'monoBold'
+            ? courierBold
+            : courier
+          : krFont(w)
+        : !isKorean(cp) && (latinSet.has(cp) || ch === ' ')
+          ? latinFont(w)
+          : krFont(w);
       const last = out[out.length - 1];
       if (last && last.f === f) last.t += ch;
       else out.push({ t: ch, f });
@@ -272,20 +305,41 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     return img;
   };
 
-  // ── 머리줄 (꼬리줄·쪽 번호는 다 만든 뒤에) ──
-  const head = (pg: PDFPage, right: string) => {
+  // ── 서류철 머리: 계단식 색인 탭 + 펀치 구멍 (꼬리줄·쪽 번호는 다 만든 뒤에) ──
+  /** 탭 하나: 모서리 0 사각형 + 타자기 글자 */
+  const tab = (pg: PDFPage, x: number, base: number, label: string, o: { dark?: boolean; fill: Color }) => {
+    const size = 8;
+    const w = Math.max(58, width(label, size, 'monoBold') + 16);
+    rect(pg, x, base - TAB_H, w, TAB_H + 0.6, { fill: o.dark ? INK : o.fill, stroke: INK, lw: 0.75 });
+    text(pg, label, x + 8, base - TAB_H + 4, size, o.dark ? PAPER : INK, { w: 'monoBold' });
+    return w;
+  };
+  /** 겹쳐 꽂힌 서류철 3장 — 뒤에서부터 그려서 앞 장이 뒤 장을 덮는다 */
+  const head = (pg: PDFPage, t: { front: string; mid: string; back?: string; right?: string }) => {
     rect(pg, 0, 0, W, H, { fill: PAPER });
-    text(pg, 'ARCHIVIST', M, 9, 7, INK, { w: 'bold', spacing: 1.6 });
-    text(pg, '건축답사 마이크로필름 서고', M + width('ARCHIVIST', 7, 'bold', 1.6) + 10, 9, 6.5, SUB);
-    text(pg, right, W - M, 9, 6.5, SUB, { align: 'right' });
+    const layers = [
+      { base: STEPS[0], dx: 6, fill: FOLDER_BACK, label: t.back ?? 'ARCHIVIST', tabX: BODY_R - 6 - 150 },
+      { base: STEPS[1], dx: 3, fill: FOLDER_MID, label: t.mid, tabX: BODY_L + 3 + 138 },
+      { base: STEPS[2], dx: 0, fill: FOLDER, label: t.front, tabX: BODY_L + 10 },
+    ];
+    for (const [i, l] of layers.entries()) {
+      rect(pg, BODY_L + l.dx, l.base, BODY_R - BODY_L - l.dx * 2 + l.dx, H - l.base - 8 - (2 - i) * 2, { fill: l.fill, stroke: INK, lw: 0.6 });
+      tab(pg, l.tabX, l.base, l.label, { fill: l.fill, dark: i === 2 });
+    }
+    // 바인더 펀치 구멍 (은은하게)
+    for (const f of [0.18, 0.5, 0.82]) {
+      pg.drawCircle({ x: HOLE_X, y: H - H * f, size: 5.2, color: HOLE, borderColor: HOLE_EDGE, borderWidth: 0.5 });
+    }
+    if (t.right) text(pg, t.right, W - MR, STEPS[2] + 7, 7, SUB, { align: 'right', w: 'mono' });
+    text(pg, `ARCHIVIST / ${dateLabel(now)}`, M, STEPS[2] + 7, 7, SUB, { w: 'mono' });
   };
 
   // ── ① 요약 페이지 ──
   {
     let pg = doc.addPage([W, H]);
-    head(pg, `SUMMARY / ${dateLabel(now)}`);
-    let y = 44;
-    text(pg, 'FIELD REFERENCE · A4 EDITORIAL', M, y, 7, SUB, { w: 'medium', spacing: 1.2 });
+    head(pg, { front: 'SUMMARY', mid: 'INDEX', right: `FILE ${pad(records)} / ${pad(tracks)} PL.` });
+    let y = 58;
+    text(pg, 'FIELD REFERENCE · A4 FILE FOLDER', M, y, 7.5, SUB, { w: 'mono' });
     y += 16;
     for (const line of wrap(input.title, 24, 'bold', SLOT.w, 2)) {
       text(pg, line, M, y, 24, INK, { w: 'bold' });
@@ -297,18 +351,18 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       `PERIOD ${periodOf(recordBooks.map((b) => b?.visitYm ?? null))}`,
       'A4 · 2 PLATES / PAGE',
     ].join('   ·   ');
-    text(pg, meta, M, y + 2, 7.5, INK2, { w: 'medium', spacing: 0.4 });
+    text(pg, meta, M, y + 2, 7.5, INK2, { w: 'mono' });
     y += 16;
     if (input.keywords.length) {
       text(pg, input.keywords.map((k) => `#${k}`).join('  '), M, y, 8, SUB);
       y += 14;
     }
-    hline(pg, M, W - M, y + 4, INK, 1);
+    hline(pg, M, W - MR, y + 4, INK, 1);
     y += 16;
     const newPage = () => {
       pg = doc.addPage([W, H]);
-      head(pg, 'SUMMARY · 계속');
-      y = 40;
+      head(pg, { front: 'SUMMARY', mid: 'INDEX', right: '계속 / CONT.' });
+      y = 60;
     };
     for (const [gi, g] of groups.entries()) {
       const b = recordBooks[gi];
@@ -320,9 +374,9 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       const tableH = Math.max(rowLines.slice(0, half).reduce((s, n) => s + n * 11 + 6, 0), rowLines.slice(half).reduce((s, n) => s + n * 11 + 6, 0));
       const need = 46 + Math.max(1, abs.length) * 15 + tableH + 14;
       if (y + need > BOTTOM && y > 60) newPage();
-      text(pg, pad(gi + 1), M, y, 8, SUB, { w: 'medium' });
-      text(pg, callOf(b), M + 22, y, 11, INK, { w: 'bold', spacing: 0.3 });
-      text(pg, `${pad(g.photos.length)} PLATES · ${b?.visitYm ?? '연월 미기재'}`, W - M, y + 1, 7, SUB, { align: 'right', w: 'medium' });
+      text(pg, pad(gi + 1), M, y, 8, SUB, { w: 'mono' });
+      text(pg, callOf(b), M + 22, y - 1, 11.5, INK, { w: 'monoBold' });
+      text(pg, `${pad(g.photos.length)} PLATES · ${b?.visitYm ?? '연월 미기재'}`, W - MR, y + 1, 7.5, SUB, { align: 'right', w: 'mono' });
       y += 17;
       text(pg, wrap(b?.title ?? '', 14, 'bold', SLOT.w - 22, 1)[0] ?? '', M + 22, y, 14, INK, { w: 'bold' });
       y += 23;
@@ -337,12 +391,12 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
         y += ls.length * 12.5 + 2.5;
       }
       y += 6;
-      hline(pg, M + 22, W - M, y, HAIR, 0.5);
+      hline(pg, M + 22, W - MR, y, HAIR, 0.5);
       const drawRows = (list: Array<[string, string]>, x: number) => {
         let cy = y + 6;
         for (const [k, v] of list) {
           const ls = wrap(v, 8, 'regular', colW - 70, 3);
-          text(pg, k, x, cy + 0.5, 7, SUB);
+          text(pg, k, x, cy + 0.5, 7, SUB, { w: 'mono' });
           ls.forEach((l, i) => text(pg, l, x + 66, cy + i * 11, 8, v === '미기재' ? SUB : INK2));
           cy += ls.length * 11 + 6;
         }
@@ -351,7 +405,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       const y1 = drawRows(rows.slice(0, half), M + 22);
       const y2 = drawRows(rows.slice(half), M + 22 + colW + 12);
       y = Math.max(y1, y2) + 6;
-      hline(pg, M, W - M, y, LINE, 0.5);
+      hline(pg, M, W - MR, y, LINE, 0.5);
       y += 16;
     }
   }
@@ -362,18 +416,18 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const P = 7;
     const inner = maxW - P * 2;
     const head1 = `${call}   ${no}`;
-    const capLines = caption ? wrap(caption, 10, 'bold', inner, 2) : [];
+    const capLines = caption ? wrap(caption, 9.5, 'bold', inner, 2) : [];
     const kwLines = keywords.length ? wrap(keywords.map((k) => `#${k}`).join('  '), 7.5, 'regular', inner, 2) : [];
-    const contentW = Math.max(width(head1, 8, 'bold', 0.3), ...capLines.map((l) => width(l, 10, 'bold')), ...kwLines.map((l) => width(l, 7.5)));
+    const contentW = Math.max(width(head1, 8.5, 'monoBold'), ...capLines.map((l) => width(l, 9.5, 'bold')), ...kwLines.map((l) => width(l, 7.5)));
     const bw = Math.min(maxW, contentW + P * 2);
-    const bh = P + 10 + (capLines.length ? 4 + capLines.length * 13 : 0) + (kwLines.length ? 3 + kwLines.length * 10.5 : 0) + P - 2;
-    rect(pg, x, y, bw, bh, { fill: PAPER, stroke: INK, lw: 1 });
+    const bh = P + 10 + (capLines.length ? 4 + capLines.length * 12.5 : 0) + (kwLines.length ? 3 + kwLines.length * 10.5 : 0) + P - 2;
+    rect(pg, x, y, bw, bh, { fill: grey(255), stroke: INK, lw: 1 });
     let cy = y + P;
-    text(pg, head1, x + P, cy, 8, INK, { w: 'bold', spacing: 0.3 });
+    text(pg, head1, x + P, cy, 8.5, INK, { w: 'monoBold' });
     cy += 14;
     for (const l of capLines) {
-      text(pg, l, x + P, cy, 10, INK, { w: 'bold' });
-      cy += 13;
+      text(pg, l, x + P, cy, 9.5, INK, { w: 'bold' });
+      cy += 12.5;
     }
     if (kwLines.length) cy += 3;
     for (const l of kwLines) {
@@ -388,15 +442,16 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const tw = width(COPYRIGHT, size, 'medium', 0.2);
     const bw = tw + 10;
     const bh = size + 8;
-    rect(pg, right - bw, bottom - bh, bw, bh, { fill: PAPER, stroke: INK, lw: 0.75 });
+    rect(pg, right - bw, bottom - bh, bw, bh, { fill: grey(255), stroke: INK, lw: 0.75 });
     text(pg, COPYRIGHT, right - bw + 5, bottom - bh + 4, size, INK, { w: 'medium', spacing: 0.2 });
   };
 
   const plates: Array<{ e: ExportPhoto; gi: number; idx: number }> = groups.flatMap((g, gi) => g.photos.map((e, idx) => ({ e, gi, idx })));
   for (const pair of chunk(plates, 2)) {
     const pg = doc.addPage([W, H]);
-    const books = [...new Set(pair.map((p) => callOf(recordBooks[p.gi])))];
-    head(pg, books.join(' / '));
+    const first = recordBooks[pair[0]!.gi];
+    const calls = [...new Set(pair.map((p) => callOf(recordBooks[p.gi])))];
+    head(pg, { front: callOf(first), mid: first?.className ? `${CLASS_PREFIX}.${first.className}` : 'PLATES', right: `${calls.join(' / ')} · PL.${pair.map((p) => pad(p.idx + 1)).join('–')}` });
     for (const [k, { e, gi, idx }] of pair.entries()) {
       const x = SLOT.x;
       const y = TOP + k * (SLOT.h + GAP);
@@ -404,7 +459,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       const img = await coverImage(e.photo, SLOT.w, SLOT.h, 1800);
       if (img) pg.drawImage(img, { x, y: H - y - SLOT.h, width: SLOT.w, height: SLOT.h });
       else text(pg, 'IMAGE NOT FOUND', x + SLOT.w / 2, y + SLOT.h / 2, 8, SUB, { align: 'right' });
-      labelBox(pg, x + 10, y + 10, Math.min(320, SLOT.w * 0.62), callOf(recordBooks[gi]), `도판 ${pad(idx + 1)}`, plateCaptionOf(e.photo), plateKeywords(e.photo));
+      rect(pg, x, y, SLOT.w, SLOT.h, { stroke: INK, lw: 0.5 });
+      labelBox(pg, x + 10, y + 10, Math.min(320, SLOT.w * 0.62), callOf(recordBooks[gi]), `PL.${pad(idx + 1)}`, plateCaptionOf(e.photo), plateKeywords(e.photo));
       copyright(pg, x + SLOT.w - 10, y + SLOT.h - 10);
     }
   }
@@ -414,7 +470,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const cols = 5;
     const pad2 = 14;
     const gx = 8;
-    const fy = 56;
+    const fy = 74;
     const cellW = (SLOT.w - pad2 * 2 - gx * (cols - 1)) / cols;
     const cellH = cellW * 0.75;
     const rowH = cellH + 24;
@@ -423,9 +479,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const sheets = chunk(plates, perPage);
     for (const [si, sheet] of sheets.entries()) {
       const pg = doc.addPage([W, H]);
-      head(pg, 'FILM SHEET / 밀착 인화');
-      text(pg, `FILM SHEET${sheets.length > 1 ? ` ${si + 1} / ${sheets.length}` : ''}`, M, 32, 12, INK, { w: 'bold', spacing: 1 });
-      text(pg, `${pad(tracks)} FRAMES · ${pad(records)} DOSSIERS`, W - M, 36, 7, SUB, { align: 'right', w: 'medium' });
+      head(pg, { front: 'FILM SHEET', mid: 'CONTACT', right: `${pad(tracks)} FRAMES · ${pad(records)} DOSSIERS` });
+      text(pg, `FILM SHEET${sheets.length > 1 ? ` ${si + 1} / ${sheets.length}` : ''} / 밀착 인화`, M, 54, 12, INK, { w: 'monoBold' });
       const rowsHere = Math.ceil(sheet.length / cols);
       const fh = pad2 * 2 + rowsHere * rowH - 6;
       rect(pg, M, fy, SLOT.w, fh, { fill: FILM });
@@ -438,9 +493,9 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
         const img = await coverImage(e.photo, cellW, cellH, 480);
         if (img) pg.drawImage(img, { x: cx, y: H - cy - cellH, width: cellW, height: cellH });
         const coord = `${String.fromCharCode(65 + ((si * rowsPerPage + r) % 26))}${c + 1}`;
-        rect(pg, cx, cy + cellH - 11, width(coord, 6.5, 'bold') + 8, 11, { fill: FILM });
-        text(pg, coord, cx + 4, cy + cellH - 9, 6.5, PAPER, { w: 'bold' });
-        text(pg, wrap(`${callOf(recordBooks[gi])} · ${pad(idx + 1)}`, 5.8, 'medium', cellW, 1)[0] ?? '', cx, cy + cellH + 4, 5.8, FILM_SUB, { w: 'medium' });
+        rect(pg, cx, cy + cellH - 11, width(coord, 6.5, 'monoBold') + 8, 11, { fill: FILM });
+        text(pg, coord, cx + 4, cy + cellH - 9, 6.5, PAPER, { w: 'monoBold' });
+        text(pg, wrap(`${callOf(recordBooks[gi])} · ${pad(idx + 1)}`, 5.8, 'mono', cellW, 1)[0] ?? '', cx, cy + cellH + 4, 5.8, FILM_SUB, { w: 'mono' });
         text(pg, wrap(plateCaptionOf(e.photo), 6, 'regular', cellW, 1)[0] ?? '', cx, cy + cellH + 12, 6, PAPER);
       }
     }
@@ -450,8 +505,8 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const pages = doc.getPages();
   const footTitle = wrap(input.title, 6.5, 'regular', SLOT.w - 120, 1)[0] ?? '';
   pages.forEach((pg, i) => {
-    text(pg, footTitle, M, H - 15, 6.5, SUB);
-    text(pg, `PAGE ${pad(i + 1)} / ${pad(pages.length)}`, W - M, H - 15, 6.5, SUB, { align: 'right', w: 'medium', spacing: 0.4 });
+    text(pg, footTitle, M, H - 21, 6.5, SUB);
+    text(pg, `PAGE ${pad(i + 1)} / ${pad(pages.length)}`, W - MR, H - 21, 7, SUB, { align: 'right', w: 'mono' });
   });
 
   const pdf = await doc.save();

@@ -13,7 +13,7 @@ export function GeoInput({
   onClear,
   saveLabel = '좌표 저장',
   live = false,
-  mapHref,
+  onMapPick,
 }: {
   value: LatLng | null;
   onSave: (ll: LatLng) => void | Promise<void>;
@@ -21,8 +21,8 @@ export function GeoInput({
   saveLabel?: string;
   /** true 면 버튼 없이 고칠 때마다 바로 onSave (접수 화면) */
   live?: boolean;
-  /** 지도에서 찍기 링크 */
-  mapHref?: string;
+  /** 왼쪽 지도에서 찍기 켜기 */
+  onMapPick?: () => void;
 }) {
   const [text, setText] = useState(fmt(value));
   const [err, setErr] = useState('');
@@ -91,10 +91,10 @@ export function GeoInput({
         <button type="button" className="text-btn" onClick={here} disabled={busy} title="이 기기의 현재 위치">
           내 위치
         </button>
-        {mapHref && (
-          <a className="text-btn" href={mapHref}>
+        {onMapPick && (
+          <button type="button" className="text-btn" onClick={onMapPick}>
             지도에서 찍기
-          </a>
+          </button>
         )}
       </div>
       {err ? <p className="geo-error">{err}</p> : live && text.trim() && parsed ? <p className="geo-ok">→ {fmt(parsed)}</p> : null}

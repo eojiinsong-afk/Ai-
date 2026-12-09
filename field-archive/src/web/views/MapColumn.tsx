@@ -11,33 +11,27 @@ import { estimatedPlace, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFro
 import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { showError, useUi } from '../lib/store';
+import { useWorkspace } from '../lib/workspace';
 
 /** 지도에 찍을 자리 하나 (서버 /api/places 를 화면용으로) */
 type Place = { center: LatLng; count: number; firstPhotoId?: string | null; source: BookPlace['source']; estimated?: { place: string; query: string } };
 type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'fail'; code: KakaoLoadFail };
 
-const SOURCE_TEXT: Record<BookPlace['source'], string> = { manual: '직접 입력', exif: '사진 GPS', name: '이름 추정' };
 
-/** 흑백 표식 (SVG): 흰 바탕 + 검은 테두리 네모, 고른 것은 검은 네모 */
+/** 지도 표식 (SVG): 동그란 머리 + 가는 침 — 화면에서 동그라미가 허락된 몇 안 되는 곳. 고른 것은 검은 머리 */
 const markerSvg = (on: boolean) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
     on
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="30" viewBox="0 0 22 30"><rect x="1" y="1" width="20" height="20" fill="#000000"/><rect x="7" y="7" width="8" height="8" fill="#FFFFFF"/><rect x="10" y="21" width="2" height="9" fill="#000000"/></svg>`
-      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="26" viewBox="0 0 18 26"><rect x="1" y="1" width="16" height="16" fill="#FFFFFF" stroke="#111111" stroke-width="2"/><rect x="8" y="17" width="2" height="9" fill="#111111"/></svg>`,
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="34" viewBox="0 0 24 34"><rect x="11" y="18" width="2" height="16" fill="#111111"/><circle cx="12" cy="11" r="10" fill="#111111"/><circle cx="12" cy="11" r="3.5" fill="#FAFAF8"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="28" viewBox="0 0 18 28"><rect x="8" y="14" width="2" height="14" fill="#111111"/><circle cx="9" cy="8.5" r="7.2" fill="#EFEA9A" stroke="#111111" stroke-width="1.6"/></svg>`,
   )}`;
 
-/** 지도 주소의 ?pick=<문헌철 id> — 열람 화면의 [지도에서 찍기] 로 들어왔을 때 */
-const pickFromHash = () => {
-  const m = /[?&]pick=([^&]+)/.exec(window.location.hash);
-  return m ? decodeURIComponent(m[1]!) : null;
-};
-
 /**
- * 확인 · 소재지 — 서버가 계산한 좌표(직접 입력 → 사진 GPS 전부의 가운데 → 이름 추정)를 카카오 지도 Marker 로 찍고 setBounds 로 맞춘다.
- * [지도에서 찍기] 를 켜고 지도를 누르면 그 자리가 고른 문헌철의 좌표로 저장된다.
- * 키가 없거나 도메인이 등록되지 않았으면 이유를 그대로 보여 주고, 좌표는 오른쪽에서 숫자로 넣을 수 있다.
+ * 13단계 1열 · 지도 / Location — 모든 서류철을 카카오 지도 Marker 로 찍고 setBounds 로 맞춘다.
+ * 표식을 누르면 가운데 열에서 그 서류철이 열린다. 아래 막대에서 위도·경도를 직접 넣거나 [지도에서 찍기] 로 지도를 눌러 저장.
+ * 키가 없거나 도메인이 등록되지 않았으면 이유를 그대로 보여 주고, 좌표는 도식(PlotBoard)에 찍힌다.
  */
-export function MapView() {
+export function MapColumn({ openId }: { openId: string | null }) {
   const qc = useQueryClient();
   const { data } = useBooks();
   const placesQ = useQuery({ queryKey: ['places'], queryFn: api.places });
@@ -45,6 +39,8 @@ export function MapView() {
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 });
   const [lookups, setLookups] = useState<Record<string, LookupOutcome>>({});
   const [diagOpen, setDiagOpen] = useState(false);
+  const pickFor = useWorkspace((s) => s.pickFor);
+  const setPickFor = useWorkspace((s) => s.setPickFor);
 
   const all = useMemo(() => sortRecords(data?.books ?? [], true), [data]);
   const byId = useMemo(() => new Map(all.map((b) => [b.id, b])), [all]);
@@ -65,9 +61,10 @@ export function MapView() {
   const located = all.filter((b) => places.has(b.id));
   const unlocated = all.filter((b) => !places.has(b.id));
 
-  const [selected, setSelected] = useState<string | null>(() => pickFromHash());
-  const [picking, setPicking] = useState<boolean>(() => pickFromHash() !== null);
-  const cur = selected && byId.has(selected) ? selected : (located[0]?.id ?? all[0]?.id ?? null);
+  // 좌표 막대의 대상: 열린 서류철 → 직접 고른 것 → 좌표 없는 첫 서류철
+  const [chosen, setChosen] = useState<string | null>(null);
+  const cur = [pickFor, openId, chosen, unlocated[0]?.id, all[0]?.id].find((id): id is string => !!id && byId.has(id)) ?? null;
+  const picking = !!pickFor && pickFor === cur;
 
   const key = config.data?.kakaoJsKey || '';
   const [mode, setMode] = useState<Mode>({ kind: 'loading' });
@@ -107,7 +104,9 @@ export function MapView() {
     }
   };
 
+  /** 표식을 누르면 가운데 열에서 그 서류철을 연다 */
   const open = (bookId: string) => {
+    setChosen(bookId);
     const place = places.get(bookId);
     if (place?.firstPhotoId) useUi.getState().openPhoto(place.firstPhotoId);
     go({ name: 'book', id: bookId });
@@ -117,111 +116,107 @@ export function MapView() {
   const curPlace = cur ? (places.get(cur) ?? null) : null;
 
   return (
-    <section className="screen map-screen" aria-label="소재지">
-      <div className="mono-toolbar">
-        <span>
-          소재지 {located.length} / {all.length}
-          {mode.kind === 'kakao' ? ' · KAKAO MAP' : mode.kind === 'loading' ? ' · 카카오 연결 중…' : ' · 카카오 지도 없음'}
+    <section className="ws-col col-map" aria-label="지도 / Location">
+      <header className="col-head">
+        <span className="col-no">01</span>
+        <h2>
+          지도 <small>/ Location</small>
+        </h2>
+        <span className="col-meta">
+          {pad2(located.length)}/{pad2(all.length)} · {mode.kind === 'kakao' ? 'KAKAO MAP' : mode.kind === 'loading' ? 'LOADING…' : 'NO MAP'}
         </span>
-        <span className="tools">
-          <button type="button" className={`text-btn${picking ? ' solid' : ''}`} disabled={!cur || mode.kind !== 'kakao'} onClick={() => setPicking((v) => !v)} aria-pressed={picking}>
-            {picking ? '■ 지도에서 찍기 — 지도를 누르세요' : '□ 지도에서 찍기'}
-          </button>
-          <button type="button" className={`text-btn${diagOpen ? ' solid' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
-            KAKAO DIAG
-          </button>
-        </span>
-      </div>
+        <button type="button" className={`col-tool${diagOpen ? ' on' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
+          DIAG
+        </button>
+      </header>
       {diagOpen && <KakaoDiag mode={mode} hasKey={!!key} keyHead={key ? `${key.slice(0, 4)}…${key.slice(-2)}` : null} lookups={lookups} onClose={() => setDiagOpen(false)} />}
-      <div className="map-layout2">
-        <div className="map-stage">
-          {mode.kind === 'kakao' ? (
-            <KakaoBoard
-              maps={mode.maps}
-              located={located}
-              places={places}
-              selected={cur}
-              onSelect={setSelected}
-              picking={picking && !!cur}
-              onPick={(ll) => {
-                if (!cur) return;
-                setPicking(false);
-                void saveGeo(cur, ll);
-              }}
-            />
-          ) : (
-            <PlotBoard located={located} places={places} selected={cur} onSelect={setSelected}>
-              <div className="map-message">
-                {mode.kind === 'loading' ? (
-                  <b>카카오 지도를 불러오는 중…</b>
-                ) : (
-                  <>
-                    <b>{mode.code === 'no_key' ? '카카오 JavaScript 키가 없습니다' : '카카오 지도를 불러오지 못했습니다'}</b>
-                    <span>{LOAD_FAIL_TEXT[mode.code]}</span>
-                    {mode.code !== 'no_key' && (
-                      <span>
-                        지금 주소 <code>{window.location.origin}</code> 를 카카오 개발자 콘솔 → 플랫폼 → Web 사이트 도메인에 등록했는지 확인해 주세요.
-                      </span>
-                    )}
-                    <span>좌표는 오른쪽에서 숫자로 넣어도 아래 도식에 바로 찍힙니다.</span>
-                  </>
-                )}
-              </div>
-            </PlotBoard>
-          )}
-        </div>
-
-        <aside className="map-side">
-          {curBook && (
-            <div className="map-detail">
-              <div className="call">{curBook.callNumber ?? '540.미분류'}</div>
-              <h2>{curBook.title}</h2>
-              <dl>
-                <dt>좌표</dt>
-                <dd>{curPlace ? `${curPlace.center.lat.toFixed(6)}, ${curPlace.center.lng.toFixed(6)}` : '없음'}</dd>
-                <dt>출처</dt>
-                <dd>
-                  {curPlace
-                    ? curPlace.source === 'exif'
-                      ? `사진 GPS ${curPlace.count}장의 가운데`
-                      : curPlace.source === 'name'
-                        ? `이름 추정 — "${curPlace.estimated?.query}" → ${curPlace.estimated?.place}`
-                        : '직접 입력'
-                    : (lookups[curBook.id]?.message ?? '사진에 GPS 가 없습니다')}
-                </dd>
-                <dt>지역</dt>
-                <dd>{regionOf(curBook.locationAddress) ?? '—'}</dd>
-              </dl>
-              <GeoInput
-                value={curPlace?.source === 'manual' ? curPlace.center : null}
-                onSave={(ll) => saveGeo(curBook.id, ll)}
-                onClear={curPlace?.source === 'manual' ? () => saveGeo(curBook.id, { clear: true }) : undefined}
-              />
-              <button type="button" className="text-btn solid" onClick={() => open(curBook.id)}>
-                열람 →
-              </button>
+      <div className="map-stage">
+        {mode.kind === 'kakao' ? (
+          <KakaoBoard
+            maps={mode.maps}
+            located={located}
+            places={places}
+            selected={openId ?? cur}
+            onSelect={open}
+            picking={picking}
+            onPick={(ll) => {
+              if (!cur) return;
+              setPickFor(null);
+              void saveGeo(cur, ll);
+            }}
+          />
+        ) : (
+          <PlotBoard located={located} places={places} selected={openId ?? cur} onSelect={open}>
+            <div className="map-message">
+              {mode.kind === 'loading' ? (
+                <b>카카오 지도를 불러오는 중…</b>
+              ) : (
+                <>
+                  <b>{mode.code === 'no_key' ? '카카오 JavaScript 키가 없습니다' : '카카오 지도를 불러오지 못했습니다'}</b>
+                  <span>{LOAD_FAIL_TEXT[mode.code]}</span>
+                  {mode.code !== 'no_key' && (
+                    <span>
+                      지금 주소 <code>{window.location.origin}</code> 를 카카오 개발자 콘솔 → 플랫폼 → Web 사이트 도메인에 등록했는지 확인해 주세요.
+                    </span>
+                  )}
+                  <span>좌표는 아래 막대에 숫자로 넣어도 이 도식에 바로 찍힙니다.</span>
+                </>
+              )}
             </div>
-          )}
-          <ol className="map-list">
-            {[...located, ...unlocated].map((b) => {
-              const p = places.get(b.id);
-              return (
-                <li key={b.id} className={`${cur === b.id ? 'on' : ''}${p ? '' : ' none'}`}>
-                  <button type="button" onClick={() => setSelected(b.id)} aria-pressed={cur === b.id}>
-                    <span className="call">{b.callNumber ?? '540.미분류'}</span>
-                    <span className="title">{b.title}</span>
-                    <span className="src">{p ? SOURCE_TEXT[p.source] : '좌표 없음'}</span>
-                  </button>
-                </li>
-              );
-            })}
-            {all.length === 0 && <li className="muted">문헌철이 없습니다</li>}
-          </ol>
-        </aside>
+          </PlotBoard>
+        )}
+      </div>
+
+      <div className="geo-bar" aria-label="위도, 경도 입력">
+        <div className="geo-bar-row">
+          <select className="geo-target" value={cur ?? ''} onChange={(e) => (setChosen(e.target.value), setPickFor(null))} aria-label="좌표를 넣을 서류철">
+            {unlocated.length > 0 && (
+              <optgroup label={`좌표 없음 ${unlocated.length}`}>
+                {unlocated.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.callNumber ?? '540.미분류'} · {b.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label={`좌표 있음 ${located.length}`}>
+              {located.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.callNumber ?? '540.미분류'} · {b.title}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <span className="geo-src">
+            {curPlace
+              ? curPlace.source === 'exif'
+                ? `GPS ×${curPlace.count}`
+                : curPlace.source === 'name'
+                  ? `추정 "${curPlace.estimated?.place}"`
+                  : '직접 입력'
+              : curBook
+                ? (lookups[curBook.id]?.message ?? 'NO GPS')
+                : '—'}
+          </span>
+        </div>
+        {curBook && (
+          <GeoInput
+            key={curBook.id}
+            value={curPlace?.source === 'manual' ? curPlace.center : null}
+            saveLabel="위도, 경도 저장"
+            onSave={(ll) => saveGeo(curBook.id, ll)}
+            onClear={curPlace?.source === 'manual' ? () => saveGeo(curBook.id, { clear: true }) : undefined}
+            onMapPick={mode.kind === 'kakao' ? () => setPickFor(picking ? null : curBook.id) : undefined}
+          />
+        )}
+        {picking && <p className="geo-picking">■ 지도에서 찍기 — 지도를 누르면 {curBook?.callNumber ?? curBook?.title} 의 좌표가 됩니다</p>}
+        {curPlace && <p className="geo-now">{`${curPlace.center.lat.toFixed(6)}, ${curPlace.center.lng.toFixed(6)}`}{regionOf(curBook?.locationAddress) ? ` · ${regionOf(curBook?.locationAddress)}` : ''}</p>}
       </div>
     </section>
   );
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
 interface BoardProps {
   located: BookSummary[];
@@ -242,8 +237,8 @@ function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick
   handlers.current = { onSelect, onPick, picking };
   const imgs = useMemo(
     () => ({
-      off: new maps.MarkerImage(markerSvg(false), new maps.Size(18, 26), { offset: new maps.Point(9, 26) }),
-      on: new maps.MarkerImage(markerSvg(true), new maps.Size(22, 30), { offset: new maps.Point(11, 30) }),
+      off: new maps.MarkerImage(markerSvg(false), new maps.Size(18, 28), { offset: new maps.Point(9, 28) }),
+      on: new maps.MarkerImage(markerSvg(true), new maps.Size(24, 34), { offset: new maps.Point(12, 34) }),
     }),
     [maps],
   );
@@ -373,8 +368,8 @@ function PlotBoard({ located, places, selected, onSelect, children }: BoardProps
           const on = p.id === selected;
           return (
             <g key={p.id} transform={`translate(${x},${y})`} onClick={() => onSelect(p.id)} style={{ cursor: 'pointer' }}>
-              <rect x={on ? -8 : -6} y={on ? -8 : -6} width={on ? 16 : 12} height={on ? 16 : 12} fill={on ? '#000000' : '#FFFFFF'} stroke="#111111" strokeWidth="2" />
-              <text x={12} y={4} fontSize="13" fill="#111111" fontFamily="Futura, Jost, sans-serif">
+              <circle r={on ? 8 : 6} fill={on ? '#111111' : '#EFEA9A'} stroke="#111111" strokeWidth="1.6" />
+              <text x={12} y={4} fontSize="12" fill="#111111" fontFamily="'Courier Prime', 'IBM Plex Mono', monospace">
                 {p.label}
               </text>
             </g>

@@ -5,14 +5,21 @@ import type { UploadItem } from '../lib/uploads';
 /** 필름 칸 이름: A1, A2 … */
 export const frameName = (i: number) => `A${i + 1}`;
 
-/** 맨 종이 꼬리표 + 얇은 클립 — 손글씨로 청구기호 '540.시장-2612-01' */
+/** 얇은 철사 클립 (참고 3) */
+export function PaperClip() {
+  return (
+    <svg className="clip" viewBox="0 0 22 58" aria-hidden="true">
+      <path d="M14 20 V45 a3.5 3.5 0 0 1 -7 0 V10 a5.5 5.5 0 0 1 11 0 V47 a7.5 7.5 0 0 1 -15 0 V18" fill="none" stroke="#111111" strokeWidth="1.5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+/** 맨 종이 꼬리표 + 얇은 클립 — 타자기 글자로 청구기호 '540.시장-2612-01' */
 export function ClipTag({ call, sub }: { call: string; sub?: string }) {
   return (
     <div className="clip-tag">
-      <svg className="clip" viewBox="0 0 22 58" aria-hidden="true">
-        <path d="M14 20 V45 a3.5 3.5 0 0 1 -7 0 V10 a5.5 5.5 0 0 1 11 0 V47 a7.5 7.5 0 0 1 -15 0 V18" fill="none" stroke="#111111" strokeWidth="1.5" strokeLinecap="square" />
-      </svg>
-      <span className="hand">{call}</span>
+      <PaperClip />
+      <span className="typed">{call}</span>
       {sub && <span className="tag-sub">{sub}</span>}
     </div>
   );

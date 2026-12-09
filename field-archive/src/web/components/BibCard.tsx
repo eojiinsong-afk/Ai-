@@ -2,9 +2,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Book, fileUrl, ledgerUrl } from '../lib/api';
 import { GeoInput } from './GeoInput';
+import { Marked, useMarkContext } from './Marked';
 import { type Recording, Recorder } from './Recorder';
 import { useCatalog } from '../lib/catalog-store';
 import { showError, useUi } from '../lib/store';
+import { useWorkspace } from '../lib/workspace';
 
 /**
  * 서지 카드 — 청구기호 · 분류 · 3줄 초록 · 구조·물성 / 공간·동선 / 변형·사용흔적 / 소재지 / 채집 디테일 · 음성 원문.
@@ -16,6 +18,8 @@ export function BibCard({ book }: { book: Book }) {
   const [memo, setMemo] = useState(book.memo);
   const saved = useRef(book.memo);
   const [sending, setSending] = useState(false);
+  const [editMemo, setEditMemo] = useState(false);
+  const ctx = useMarkContext(book);
   useEffect(() => {
     setMemo(book.memo);
     saved.current = book.memo;
@@ -93,13 +97,21 @@ export function BibCard({ book }: { book: Book }) {
         <p className="bib-status bad">분석 실패 — {book.dossierError ?? ''}</p>
       ) : null}
       <ol className="bib-abstract">
-        {d?.abstract.length ? d.abstract.slice(0, 3).map((l, i) => <li key={i}>{l}</li>) : <li className="empty">3줄 초록 — 통합 분석 전</li>}
+        {d?.abstract.length ? (
+          d.abstract.slice(0, 3).map((l, i) => (
+            <li key={i}>
+              <Marked text={l} ctx={ctx} />
+            </li>
+          ))
+        ) : (
+          <li className="empty">3줄 초록 — 통합 분석 전</li>
+        )}
       </ol>
       <dl className="bib-rows">
         {rows.map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
-            <dd className={v ? '' : 'empty'}>{v || '미기재'}</dd>
+            <dd className={v ? '' : 'empty'}>{v ? <Marked text={v} ctx={ctx} /> : '미기재'}</dd>
           </div>
         ))}
         <div>
@@ -109,14 +121,33 @@ export function BibCard({ book }: { book: Book }) {
       </dl>
       {d?.transcript && (
         <details className="bib-transcript">
-          <summary>음성 원문</summary>
-          <p>{d.transcript}</p>
+          <summary>음성 원문 / TRANSCRIPT</summary>
+          <p>
+            <Marked text={d.transcript} ctx={ctx} />
+          </p>
         </details>
       )}
-      <label className="bib-memo">
-        <span>현장 메모</span>
-        <textarea value={memo} rows={3} placeholder="현장에서 적은 메모 (디테일 이름을 적어 두면 도판 캡션에 자동으로 맞춰 붙습니다)" onChange={(e) => setMemo(e.target.value)} onBlur={() => void saveMemo()} />
-      </label>
+      <div className="bib-memo">
+        <span>현장 메모 / FIELD NOTES</span>
+        {editMemo || !memo.trim() ? (
+          <textarea
+            value={memo}
+            rows={3}
+            autoFocus={editMemo}
+            placeholder="현장에서 적은 메모 (디테일 이름을 적어 두면 도판 캡션에 자동으로 맞춰 붙습니다)"
+            onChange={(e) => setMemo(e.target.value)}
+            onBlur={() => {
+              setEditMemo(false);
+              void saveMemo();
+            }}
+            aria-label="현장 메모"
+          />
+        ) : (
+          <button type="button" className="marked-view" onClick={() => setEditMemo(true)} title="눌러서 고치기">
+            <Marked text={memo} ctx={ctx} />
+          </button>
+        )}
+      </div>
       <div className="bib-audio">
         <span className="bib-label">녹음</span>
         {book.audioKey && (
@@ -131,7 +162,7 @@ export function BibCard({ book }: { book: Book }) {
       </div>
       <div className="bib-geo">
         <span className="bib-label">좌표</span>
-        <GeoInput value={book.geo} onSave={(ll) => saveGeo(ll)} onClear={book.geo ? () => saveGeo({ clear: true }) : undefined} mapHref={`#/map?pick=${encodeURIComponent(book.id)}`} />
+        <GeoInput value={book.geo} onSave={(ll) => saveGeo(ll)} onClear={book.geo ? () => saveGeo({ clear: true }) : undefined} onMapPick={() => useWorkspace.getState().setPickFor(book.id)} />
       </div>
       <div className="bib-actions">
         <button type="button" className="action-btn signal-btn" onClick={() => void analyze()} disabled={running}>

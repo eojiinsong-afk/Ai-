@@ -1,24 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
-import { SubNav, SystemFooter, TopBar } from './components/Shell';
-import { CatalogStrip } from './components/Catalog';
-import { PdfReady } from './components/Tray';
+import { Header, StatusBar } from './components/Shell';
+import { PostIt } from './components/PostIt';
 import { useIntake } from './lib/intake-store';
-import { useTray } from './lib/tray-store';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
 import { groupDropped } from './lib/folder-drop';
 import { putPhoto, useLive } from './lib/live';
-import { useRoute } from './lib/router';
+import { go, type Route, useRoute } from './lib/router';
 import { showError, useUi } from './lib/store';
 import { onUploaded, releasePreview, useUploads } from './lib/uploads';
-import { ArchiveView } from './views/Archive';
+import { FolderColumn } from './views/Folders';
 import { appendMemoFiles, IntakeView } from './views/Intake';
-import { MapView } from './views/MapView';
-import { OutputView } from './views/Output';
-import { Reader } from './views/Reader';
-import { Tracks } from './views/Tracks';
+import { MapColumn } from './views/MapColumn';
 import { TrainingView } from './views/Training';
 import { installUiSounds } from './lib/sound';
 
@@ -49,67 +44,65 @@ export function App() {
   const bookId = route.name === 'book' ? route.id : null;
   useEffect(() => useUi.getState().setScope(bookId), [bookId]);
 
-  const onIntake = route.name === 'intake';
-  const pdfDone = useTray((s) => s.done);
-  const dragging = useWindowDrop(async (dt) => {
+  // 13단계: 한 화면 3단 작업대 — 사진은 어디에 놓아도 오른쪽 [추가] 로 (열린 서류철 위에 놓으면 그 서류철에)
+  const dragging = useWindowDrop(async (dt, target) => {
     try {
       const { entries, files } = entriesFromDataTransfer(dt);
       const groups = await groupDropped(entries, files);
-      if (onIntake) {
-        const n = useIntake.getState().add(groups.flatMap((g) => g.files));
-        const side = groups.flatMap((g) => g.side ?? []);
-        if (side.length) await appendMemoFiles(side);
-        if (!n && !side.length) useUi.getState().toast('사진 파일이 없습니다 (jpg · heic · png …)', 'error');
-      } else if (bookId) dropOnBook(bookId, groups);
-      else await dropOnLibrary(qc, groups);
+      const overFolder = bookId && target?.closest('.col-folders');
+      if (overFolder) return dropOnBook(bookId, groups);
+      if (groups.some((g) => g.folderName) && !bookId) return void (await dropOnLibrary(qc, groups));
+      const n = useIntake.getState().add(groups.flatMap((g) => g.files));
+      const side = groups.flatMap((g) => g.side ?? []);
+      if (side.length) await appendMemoFiles(side);
+      if (!n && !side.length) useUi.getState().toast('사진 파일이 없습니다 (jpg · heic · png …)', 'error');
     } catch (err) {
       showError(err);
     }
   });
 
-  const view =
-    route.name === 'intake' ? (
-      <IntakeView />
-    ) : route.name === 'output' ? (
-      <OutputView />
-    ) : route.name === 'training' ? (
-      <TrainingView />
-    ) : route.name === 'map' ? (
-      <MapView />
-    ) : route.name === 'book' ? (
-      <Reader id={route.id} />
-    ) : route.name === 'tracks' ? (
-      <Tracks recordId={null} />
-    ) : (
-      <ArchiveView />
-    );
+  // AI 훈련 창을 닫으면 그 전 화면으로
+  const lastRoute = useRef<Route>({ name: 'library' });
+  if (route.name !== 'training') lastRoute.current = route;
+  // 좁은 화면(세로로 쌓임)에서 #/map · #/intake 로 오면 그 열로 내려간다
+  useEffect(() => {
+    const id = route.name === 'map' ? 'col-map' : route.name === 'intake' ? 'col-intake' : route.name === 'book' ? 'col-folders' : null;
+    if (id && window.matchMedia('(max-width: 1100px)').matches) document.querySelector(`.${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [route]);
 
   return (
     <>
-      {/* 화면 고정: 바깥 페이지는 스크롤하지 않고, 안쪽 목록·옆 패널만 따로 스크롤한다 */}
-      <div className="app-frame">
-        <TopBar />
-        <SubNav />
-        {(route.name === 'library' || route.name === 'tracks') && <CatalogStrip />}
-        <main className={`app-shell route-${route.name}`}>{view}</main>
-        <SystemFooter />
+      <div className="ws-frame">
+        <Header />
+        <main className="ws-grid">
+          <MapColumn openId={bookId} />
+          <FolderColumn openId={bookId} />
+          <section className="ws-col col-intake" aria-label="추가 / Intake">
+            <IntakeView />
+          </section>
+        </main>
+        <StatusBar />
       </div>
-      {pdfDone && <PdfReady />}
+      <PostIt />
+      {route.name === 'training' && (
+        <div className="modal-backdrop training-modal" onMouseDown={(e) => e.target === e.currentTarget && go(lastRoute.current)}>
+          <div className="modal training-sheet" role="dialog" aria-modal="true" aria-label="AI 훈련">
+            <button type="button" className="col-tool modal-close" onClick={() => go(lastRoute.current)}>
+              × 닫기
+            </button>
+            <TrainingView />
+          </div>
+        </div>
+      )}
       <ConfirmModal />
       <Toasts />
-      {dragging &&
-        !onIntake &&
-        (bookId ? (
-          <DropOverlay label="이 문헌철에 도판 추가" sub="사진 여러 장 + 글 메모(.txt · .md) — 이 문헌철에 바로 들어갑니다" />
-        ) : (
-          <DropOverlay label="접수" sub="사진 · 글 메모(.txt) — 폴더 하나 = 문헌철 하나, 낱장은 접수 화면으로 (녹음은 접수 화면의 [● 녹음 시작])" />
-        ))}
+      {dragging && <DropOverlay label="추가" sub="사진 · 글 메모(.txt) → 오른쪽 [추가] 칸에 담깁니다 · 폴더 하나 = 서류철 하나 · 열린 서류철 위에 놓으면 그 서류철에" />}
     </>
   );
 }
 
 /** 창 어디에 끌어 와도 받는다. 끌고 있는 동안 true */
-function useWindowDrop(onDrop: (dt: DataTransfer) => void) {
+function useWindowDrop(onDrop: (dt: DataTransfer, target: Element | null) => void) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const handler = useRef(onDrop);
@@ -137,7 +130,7 @@ function useWindowDrop(onDrop: (dt: DataTransfer) => void) {
       e.preventDefault();
       depth.current = 0;
       setDragging(false);
-      if (e.dataTransfer) handler.current(e.dataTransfer);
+      if (e.dataTransfer) handler.current(e.dataTransfer, e.target instanceof Element ? e.target : null);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);

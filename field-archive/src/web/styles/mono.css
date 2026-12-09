@@ -3,7 +3,7 @@
    · 둥근 것은 위쪽 세 원(접수 · 확인 · 출력)뿐. 그 밖은 모두 직각.
    · 색은 R=G=B 회색만: 캔버스 #FFFFFF · 면 #F2F2F2/#F6F6F6 · 가는 선 #E0E0E0/#CCCCCC · 보조 글자 #666666 · 글자 #111111/#000 · 필름 #141414
    · 그림자 · 빛번짐 · 질감 · 세피아 없음
-   · 글꼴: 라틴·숫자 Futura → Jost, 한글 Noto Sans KR, 손글씨 Nanum Pen Script
+   · 글꼴: 라틴·숫자 Futura → Jost, 한글 Noto Sans KR, 청구기호는 타자기체 (13단계: 손글씨 없음)
    ================================================================ */
 
 *, *::before, *::after { border-radius: 0 !important; box-shadow: none !important; text-shadow: none !important; }
@@ -171,7 +171,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
   background: #FFFFFF; border: 1px solid #E0E0E0; color: #111111; pointer-events: none;
 }
 .clip-tag .clip { position: absolute; left: 6px; top: -14px; width: 14px; height: 38px; }
-.clip-tag .hand { font: 400 25px/1 var(--font-hand); letter-spacing: .01em; white-space: nowrap; }
+.clip-tag .typed { font: 700 15px/1 var(--font-type); letter-spacing: 0; white-space: nowrap; }
 .clip-tag .tag-sub { color: #666666; font: 500 9.5px/1.2 'Futura', 'Jost', sans-serif; letter-spacing: .1em; }
 
 .film {
@@ -204,7 +204,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .archive-visual { min-width: 0; }
 .archive-visual .hero-frame { aspect-ratio: 16 / 9; max-height: 64vh; }
 .archive-text { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding-top: 18px; }
-.archive-text .call { font: 400 30px/1 var(--font-hand); }
+.archive-text .call { font: 700 16px/1.1 var(--font-type); }
 .archive-text h2 { margin: 0; font: 700 20px/1.3 var(--font-kr); }
 .archive-text h2 a { color: #111111; text-decoration: none; }
 .archive-text h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -226,7 +226,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .reader-side .dossier { position: static; max-height: none; }
 .bib-card { border: 1px solid #E0E0E0; background: #FFFFFF; }
 .bib-card .vf-tick { display: none; }
-.bib-call { font: 400 26px/1 var(--font-hand) !important; letter-spacing: 0 !important; color: #111111 !important; }
+.bib-call { font: 700 14px/1.1 var(--font-type) !important; letter-spacing: 0 !important; color: #111111 !important; }
 .bib-label { display: block; margin-bottom: 6px; color: #666666; font: 500 11px var(--font-base); }
 .bib-audio, .bib-geo { display: block; }
 .bib-audio-now { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -257,7 +257,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .fewshot-list li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
 .fewshot-list .thumb { padding: 0; border: 0; background: #141414; aspect-ratio: 3 / 2; cursor: pointer; }
 .fewshot-list .thumb img { width: 100%; height: 100%; object-fit: cover; }
-.fewshot-list .call { font: 400 20px/1 var(--font-hand); }
+.fewshot-list .call { font: 700 11px/1.1 var(--font-type); }
 .fewshot-list p { margin: 2px 0; font-size: 12.5px; }
 .fewshot-list .kw { color: #666666; font-size: 11.5px; }
 
@@ -267,7 +267,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .output-list { margin: 0; padding: 0; list-style: none; }
 .output-list li { display: grid; grid-template-columns: 150px minmax(0, 1fr) 54px auto auto; gap: 8px; align-items: center; min-height: 40px; padding: 4px 4px; border-bottom: 1px solid #E0E0E0; }
 .output-list li.on { background: #F6F6F6; }
-.output-list .call { font: 400 19px/1 var(--font-hand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.output-list .call { font: 700 11px/1.1 var(--font-type); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .output-list .title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .output-list .n { color: #666666; font: 500 11px 'Futura', 'Jost', sans-serif; text-align: right; }
 .output-list .text-btn { height: 26px; padding: 0 8px; font-size: 11.5px; }
@@ -299,7 +299,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .map-message code { padding: 0 3px; background: #F2F2F2; font: 500 11.5px 'Futura', 'Jost', sans-serif; }
 .map-side { min-height: 0; overflow-y: auto; border-left: 1px solid #E0E0E0; background: #FFFFFF; }
 .map-detail { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-bottom: 1px solid #111111; }
-.map-detail .call { font: 400 28px/1 var(--font-hand); }
+.map-detail .call { font: 700 15px/1.1 var(--font-type); }
 .map-detail h2 { margin: 0; font: 700 16px/1.3 var(--font-kr); }
 .map-detail dl { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
 .map-detail dt { color: #666666; }
@@ -310,7 +310,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .map-list button:hover { background: #F6F6F6; }
 .map-list li.on button { background: #F2F2F2; font-weight: 700; }
 .map-list li.none button { color: #666666; }
-.map-list .call { font: 400 18px/1 var(--font-hand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-list .call { font: 700 11px/1.1 var(--font-type); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-list .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-list .src { color: #666666; font-size: 10.5px; font-weight: 400; }
 .kakao-diag { border: 1px solid #111111; background: #FFFFFF; color: #111111; }
@@ -323,7 +323,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
 .record-strip .record-row { background: #FFFFFF; }
 .reader-main .hero { padding-top: 18px; }
 .record-title { font-family: var(--font-kr) !important; }
-.ledger-no { font: 400 22px/1 var(--font-hand) !important; color: #111111 !important; letter-spacing: 0 !important; }
+.ledger-no { font: 700 12px/1.1 var(--font-type) !important; color: #111111 !important; letter-spacing: 0 !important; }
 .progress { background: #E0E0E0; }
 .progress i { background: #111111; }
 .toasts .toast { border: 1px solid #111111; background: #FFFFFF; color: #111111; }
@@ -355,7 +355,7 @@ input[type='text'], input[type='search'], textarea { color: #111111; }
   .output-list .n { display: none; }
   .output-make .tray-panel { grid-template-columns: minmax(0, 1fr); }
   .training-grid { grid-template-columns: minmax(0, 1fr); }
-  .clip-tag .hand { font-size: 21px; }
+  .clip-tag .typed { font-size: 13px; }
   .frame { width: 84px; }
 }
 .reader-main > *, .reader-side > * { flex: 0 0 auto; }

@@ -3,7 +3,7 @@
    아래 "시안 원본" 부분은 시안과 한 글자도 다르지 않게 유지하고 (글꼴 대체 순서만 로컬 한글 글꼴 추가),
    실제 기능에 필요한 부분은 맨 아래 records-app.css 에 같은 토큰으로 덧붙인다.
    ================================================================ */
-/* 글꼴: index.html 에서 Google Fonts (Noto Sans KR · Jost · Nanum Pen Script). Futura 가 있는 맥은 Futura 가 먼저 */
+/* 글꼴: index.html 에서 Google Fonts (Courier Prime · IBM Plex Mono · Jost · Noto Sans KR). Futura 가 있는 맥은 Futura 가 먼저 */
 
 /* ── 시안 원본 ── */
 /* ================================================================
@@ -34,7 +34,7 @@
   /* Type */
   --font-display: 'Futura', 'Jost', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
   --font-serif: 'Futura', 'Jost', 'Noto Sans KR', sans-serif;
-  --font-mono: 'Futura', 'Jost', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+  --font-mono: 'Courier Prime', 'IBM Plex Mono', 'Noto Sans KR', monospace;
   --font-kr: 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
   --font-base: 'Futura', 'Jost', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
   --text-xs: 10px;
@@ -47,7 +47,8 @@
 
   /* Shape / line */
   --radius: 0px;
-  --font-hand: 'Nanum Pen Script', 'Gaegu', cursive;
+  /* 13단계: 손글씨 글꼴 없음 — 청구기호·탭·날짜·좌표는 타자기체 */
+  --font-type: 'Courier Prime', 'IBM Plex Mono', monospace;
   --film: #141414;
   --c-intake: #E03A2F;
   --c-view: #1E56C5;

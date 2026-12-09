@@ -49,7 +49,8 @@ interface TrayState extends Saved {
   /** 사진이 지워졌을 때 등 */
   prune: (keep: (e: TrayEntry) => boolean) => void;
   patch: (photo: Photo) => void;
-  makePdf: (title: string) => Promise<void>;
+  /** 만든 PDF (실패·빈 바구니면 null) */
+  makePdf: (title: string) => Promise<ExportDone | null>;
   closeDone: () => void;
 }
 
@@ -76,8 +77,8 @@ export const toEntry = (p: Photo): TrayEntry => ({ id: p.id, bookId: p.bookId, t
 
 const report = (added: number, skipped: number) => {
   const ui = useUi.getState();
-  if (added === 0) ui.toast(skipped ? `이미 트레이에 있는 사진입니다 (${skipped}장)` : '담을 사진이 없습니다');
-  else ui.toast(`+${added} PHOTOS → TRAY${skipped ? ` · 이미 있던 ${skipped}장은 건너뜀` : ''}`);
+  if (added === 0) ui.toast(skipped ? `이미 출력 바구니에 있는 사진입니다 (${skipped}장)` : '담을 사진이 없습니다');
+  else ui.toast(`+${added}장 → 출력 바구니${skipped ? ` · 이미 있던 ${skipped}장은 건너뜀` : ''}`);
 };
 
 /** 공유 트레이 — 화면을 옮기거나 다시 검색해도, 새로고침해도 남는다 */
@@ -132,7 +133,7 @@ export const useTray = create<TrayState>((set, get) => ({
   },
   makePdf: async (title) => {
     const s = get();
-    if (!s.entries.length || s.busy) return;
+    if (!s.entries.length || s.busy) return null;
     set({ busy: true });
     try {
       const r = await api.makeExport({ photoIds: s.entries.map((e) => e.id), title, keywords: s.keywords, perPage: s.perPage, theme: s.theme });
@@ -148,9 +149,12 @@ export const useTray = create<TrayState>((set, get) => ({
       } catch {
         /* 공유 창 없이 Finder·열기만 */
       }
-      set({ done: { ...r, share } });
+      const done = { ...r, share };
+      set({ done });
+      return done;
     } catch (err) {
       showError(err);
+      return null;
     } finally {
       set({ busy: false });
     }

@@ -14,7 +14,7 @@ export function CatalogStrip() {
   const now = Date.now();
   return (
     <nav className="catalog-strip" aria-label="분류 색인">
-      <span className="catalog-key">서고 색인</span>
+      <span className="catalog-key">INDEX</span>
       <button type="button" className={`catalog-chip${filter === null ? ' on' : ''}`} onClick={() => setFilter(null)} aria-pressed={filter === null}>
         전체 <small>({data.total})</small>
       </button>
