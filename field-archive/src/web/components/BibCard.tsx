@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Book, fileUrl, ledgerUrl } from '../lib/api';
 import { GeoInput } from './GeoInput';
@@ -87,7 +87,7 @@ export function BibCard({ book }: { book: Book }) {
       <i className="vf-tick" aria-hidden="true" />
       <header className="bib-head">
         <span className="bib-call">{book.callNumber ?? '540.미분류'}</span>
-        <span className="bib-class">{book.className ? `분류 540.${book.className}` : '분류 전'}</span>
+        <ClassPicker book={book} />
       </header>
       {running ? (
         <p className="bib-status hot">
@@ -174,5 +174,59 @@ export function BibCard({ book }: { book: Book }) {
         </a>
       </div>
     </section>
+  );
+}
+
+/** 17단계: [분류 540.○○] 을 누르면 기존 분류에서 고르거나 새 이름을 적어 새 분류를 만든다 */
+function ClassPicker({ book }: { book: Book }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(book.className ?? '');
+  const [busy, setBusy] = useState(false);
+  const catalog = useQuery({ queryKey: ['catalog'], queryFn: api.catalog, staleTime: 10_000, enabled: open });
+  const listId = `classes-${book.id}`;
+  useEffect(() => setName(book.className ?? ''), [book.className]);
+  const save = async () => {
+    const v = name.trim();
+    if (!v || v === book.className) return setOpen(false);
+    setBusy(true);
+    try {
+      const r = await api.setClass(book.id, v);
+      setOpen(false);
+      useUi.getState().toast(r.newClass ? `새 분류 540.${r.newClass}` : `분류 540.${r.book.className}`);
+      for (const k of ['books', 'catalog', 'places']) void qc.invalidateQueries({ queryKey: [k] });
+      void qc.invalidateQueries({ queryKey: ['book', book.id] });
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" className="bib-class class-pick" onClick={() => setOpen(true)} title="분류 바꾸기 · 새 분류 만들기">
+        {book.className ? `분류 540.${book.className}` : '분류 전'} ▾
+      </button>
+    );
+  return (
+    <form
+      className="class-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <span className="bib-class">540.</span>
+      <input autoFocus list={listId} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} aria-label="분류 이름" />
+      <datalist id={listId}>
+        {catalog.data?.classes.map((c) => <option key={c.name} value={c.name} />)}
+      </datalist>
+      <button type="submit" className="col-tool" disabled={busy}>
+        {busy ? '…' : '저장'}
+      </button>
+      <button type="button" className="col-tool" onClick={() => setOpen(false)}>
+        ×
+      </button>
+    </form>
   );
 }

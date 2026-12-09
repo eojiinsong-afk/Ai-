@@ -40,6 +40,7 @@ function patchStatus(qc: QueryClient, bookId: string, photoId: string, patch: Pa
 }
 
 const refreshLists = (qc: QueryClient) => {
+  void qc.invalidateQueries({ queryKey: ['plates'] });
   void qc.invalidateQueries({ queryKey: ['books'] });
   void qc.invalidateQueries({ queryKey: ['search'] });
   void qc.invalidateQueries({ queryKey: ['tags'] });
@@ -69,6 +70,7 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       return;
     case 'photo-updated':
       putPhoto(qc, e.photo);
+      void qc.invalidateQueries({ queryKey: ['plates'] });
       useTray.getState().patch(e.photo);
       void qc.invalidateQueries({ queryKey: ['search'] });
       void qc.invalidateQueries({ queryKey: ['tags'] });

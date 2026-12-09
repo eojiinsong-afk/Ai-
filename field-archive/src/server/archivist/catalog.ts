@@ -1,28 +1,45 @@
 /**
  * 9단계 ARCHIVIST — 문헌철 통합 분석에 쓰는 순수 계산 (시험하기 쉽게 따로 둔다).
- *  · 분류명 다듬기 (2~4글자 한글, 비슷하면 기존 분류 재사용)
+ *  · 분류명 다듬기 (2~8글자 한글, 같으면 기존 분류 재사용, 없으면 새 분류)
  *  · 청구기호 발급  540.[분류]-[YYMM]-[일련번호]
  *  · 지시문 만들기 (기존 분류 목록 + 최근 교정 내역을 참고 예시로)
  *  · 답 읽기 (빈칸은 빈칸 그대로, 추측 금지)
  */
 
+/** 한국십진분류법(KDC) 540 = 기술과학 › 건축공학. 서고의 모든 문헌철이 건축 답사라 앞자리는 늘 같고, 그 뒤의 분류명이 프로그램이다 */
 export const CLASS_PREFIX = '540';
 
+/** 분류명 뒤에 붙어도 뜻이 같은 말 ("시장건축" = "시장") */
+const GENERIC_TAIL = /(건축물|건축|건물)$/;
+/** 분류명 최대 글자 수 (복합문화공간 · 생활체육센터 · 버스터미널 …) */
+export const CLASS_MAX = 8;
+
 /**
- * 2~4글자 한글 분류명으로 다듬는다. 기존 분류와 같거나 서로 포함되면 기존 것을 쓴다.
- * AI 훈련 사전의 건축 프로그램 이름(청소년센터·버스터미널처럼 5글자 이상)은 그대로 둔다.
+ * 17단계: 분류명 다듬기 — 범위를 넓혀 새 분류를 만들 수 있게.
+ *  · 여러 개를 나열하면("복합문화공간, 시장") 첫째 것이 대표
+ *  · 한글 2~8글자. 기존 분류와 같으면 그대로, "○○건축"처럼 뒤에 붙은 말만 다르면 기존 것을 쓴다
+ *  · 기존 분류에 없으면 새 분류 (앞 글자가 같다고 억지로 합치지 않는다: 시장 ≠ 시장골목)
  */
 export function normalizeClassName(raw: string, existing: readonly string[] = [], programs: readonly string[] = []): string {
-  const hangul = (raw ?? '').replace(/^540\.?/, '').replace(/[^가-힣]/g, '');
+  const parts = (raw ?? '')
+    .replace(/^\s*540\.?/, '')
+    .split(/[,，、·/|+&]|\s(?:및|와|과|겸)\s/)
+    .map((p) => p.replace(/[^가-힣]/g, ''))
+    .filter((p) => p.length >= 2);
+  const hangul = parts[0];
+  if (!hangul) return '기타';
   if (existing.includes(hangul)) return hangul;
   const program = programs.map((p) => p.replace(/[^가-힣]/g, '')).find((p) => p === hangul);
-  if (program && program.length >= 2) return program;
-  const name = hangul.slice(0, 4);
-  if (name.length < 2) return '기타';
-  if (existing.includes(name)) return name;
-  // 비슷한 기존 분류: 앞 2글자가 같거나 한쪽이 다른 쪽을 포함 (예: '시장건축' → '시장')
-  const similar = existing.find((e) => e.length >= 2 && (name.startsWith(e) || e.startsWith(name) || name.includes(e)));
-  return similar ?? name;
+  if (program) return program;
+  const stem = hangul.replace(GENERIC_TAIL, '');
+  if (stem.length >= 2 && stem !== hangul) {
+    if (existing.includes(stem) || programs.some((p) => p.replace(/[^가-힣]/g, '') === stem)) return stem;
+    return stem.slice(0, CLASS_MAX);
+  }
+  if (hangul.length <= CLASS_MAX) return hangul;
+  // 너무 길면 그 안에 든 가장 긴 프로그램 이름 → 없으면 앞 8글자
+  const inside = programs.map((p) => p.replace(/[^가-힣]/g, '')).filter((p) => p.length >= 2 && hangul.includes(p)).sort((a, b) => b.length - a.length)[0];
+  return inside ?? hangul.slice(0, CLASS_MAX);
 }
 
 /** 'YYYY.MM' → 'YYMM' (없으면 오늘) */
@@ -74,7 +91,7 @@ export interface DossierPromptInput {
 export const DOSSIER_SCHEMA = {
   type: 'object',
   properties: {
-    className: { type: 'string', description: '문헌철 전체의 핵심 건축 프로그램 한국어 이름 (예: 시장, 도서관, 수영장, 공원, 지하철, 현대)' },
+    className: { type: 'string', description: '문헌철 전체를 대표하는 건축 프로그램 하나의 한국어 이름, 2~8글자 (예: 시장, 복합문화공간, 수영장, 공원, 지하철역). 나열 금지' },
     title: { type: 'string', description: '문헌명(대상지 이름)' },
     location: { type: 'string', description: '소재지 (메모·음성에 언급된 경우만)' },
     structure: { type: 'string', description: '구조·물성' },
@@ -102,7 +119,7 @@ export function buildDossierPrompt(i: DossierPromptInput): { system: string; use
     '규칙:',
     '- 모든 글은 한국어. 짧고 건조한 서지 문체(명사형 종결, 예: "1층 셔터 개조 흔적").',
     '- 메모·음성·사진에서 확인되지 않는 내용은 추측하지 말고 빈 글자("")나 빈 목록으로 둔다.',
-    '- className 은 문헌철 전체의 핵심 건축 프로그램(예: 시장, 도서관, 수영장, 공원, 지하철)을 한국어로. 청구기호 540.[프로그램]-YYMM-01 에 쓰인다. 기존 분류와 같은 유형이면 기존 분류명을 그대로 쓴다.',
+    '- className 은 문헌철 전체를 대표하는 건축 프로그램 하나를 한국어 2~8글자로(예: 시장, 복합문화공간, 수영장, 공원, 지하철역, 공공청사). 청구기호 540.[프로그램]-YYMM-01 에 쓰인다. 기존 분류와 같은 유형이면 기존 분류명을 그대로 쓰고, 맞는 것이 없으면 새 분류를 만든다. 여러 개를 쉼표로 나열하지 말고 가장 대표적인 하나만.',
     '- abstract 는 정확히 3줄: ① 대상·성격 ② 물성·변형 ③ 채집 요소.',
     '- plates: 사진마다 하나. 메모·음성에 나온 디테일(예: "철파이프로 용접한 난간", "1층 셔터 개조")은 사전 단어보다 먼저, 가장 어울리는 사진의 caption·details 에 그대로 쓴다. caption 은 20자 안팎 한 줄, details 는 건축 프로그램 + 재료·구조·공간·변형 흔적을 조합한 구체적 키워드 2~4개.',
     '- spokenPlace: 메모·음성에 주소(예: 도로명·번지·동 이름)나 장소 이름이 나오면 들은 그대로 한 줄로. 사진 위치 정보에서 가져오지 말 것. 없으면 "".',

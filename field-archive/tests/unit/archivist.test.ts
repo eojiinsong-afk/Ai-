@@ -6,9 +6,9 @@ import type { Book } from '../../src/server/db/repo/books';
 import { ficheRows } from '../../src/server/export/pdf';
 
 describe('분류명', () => {
-  it('2~4글자 한글로 다듬는다', () => {
+  it('한글 2~8글자로 다듬는다', () => {
     expect(normalizeClassName('540.시장')).toBe('시장');
-    expect(normalizeClassName('근대 산업 시설 건축')).toBe('근대산업');
+    expect(normalizeClassName('근대 산업 시설 건축')).toBe('근대산업시설');
     expect(normalizeClassName('A')).toBe('기타');
   });
   it('비슷한 기존 분류는 그대로 다시 쓴다', () => {

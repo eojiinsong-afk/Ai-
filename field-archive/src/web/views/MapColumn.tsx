@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { GeoInput } from '../components/GeoInput';
 import { api, type BookPlace, type BookSummary } from '../lib/api';
 import { type LatLng } from '../lib/geo';
-import { KakaoLoadError, type KakaoMaps, type KMap, type KMarker, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
+import { KakaoLoadError, type KakaoMaps, type KMap, type KMarker, type KMarkerImage, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
 import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
 import { boundsOf, needsGeocode, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
 import { useBookFilenames, useBooks } from '../lib/queries';
@@ -12,18 +12,19 @@ import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { showError, useUi } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
+import { useClassTone } from '../lib/class-color';
 
 /** 지도에 찍을 자리 하나 (서버 /api/places 를 화면용으로) */
 type Place = { center: LatLng; count: number; firstPhotoId?: string | null; source: BookPlace['source']; estimated?: { place: string; query: string } };
 type Mode = { kind: 'loading' } | { kind: 'kakao'; maps: KakaoMaps } | { kind: 'fail'; code: KakaoLoadFail };
 
 
-/** 지도 표식 (SVG): 동그란 머리 + 가는 침 — 화면에서 동그라미가 허락된 몇 안 되는 곳. 고른 것은 검은 머리 */
-const markerSvg = (on: boolean) =>
+/** 지도 표식 (SVG): 동그란 머리 + 가는 침. 머리 색 = 분류 색 (17단계 팔레트). 고른 것은 크게 + 검은 테 + 흰 점 */
+export const markerSvg = (on: boolean, color = '#D9D9D9') =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
     on
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="34" viewBox="0 0 24 34"><rect x="11" y="18" width="2" height="16" fill="#111111"/><circle cx="12" cy="11" r="10" fill="#111111"/><circle cx="12" cy="11" r="3.5" fill="#FAFAF8"/></svg>`
-      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="28" viewBox="0 0 18 28"><rect x="8" y="14" width="2" height="14" fill="#111111"/><circle cx="9" cy="8.5" r="7.2" fill="#EFEA9A" stroke="#111111" stroke-width="1.6"/></svg>`,
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="34" viewBox="0 0 24 34"><rect x="11" y="18" width="2" height="16" fill="#111111"/><circle cx="12" cy="11" r="9.6" fill="${color}" stroke="#111111" stroke-width="2.4"/><circle cx="12" cy="11" r="3.2" fill="#FFFFFF"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="28" viewBox="0 0 18 28"><rect x="8" y="14" width="2" height="14" fill="#111111"/><circle cx="9" cy="8.5" r="7.2" fill="${color}" stroke="#111111" stroke-width="1.6"/></svg>`,
   )}`;
 
 /**
@@ -165,6 +166,7 @@ export function MapColumn({ openId }: { openId: string | null }) {
             </div>
           </PlotBoard>
         )}
+        <PinLegend books={located} />
       </div>
 
       <div className="geo-bar" aria-label="위도, 경도 입력">
@@ -235,13 +237,22 @@ function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick
   const markers = useRef(new Map<string, KMarker>());
   const handlers = useRef({ onSelect, onPick, picking });
   handlers.current = { onSelect, onPick, picking };
-  const imgs = useMemo(
-    () => ({
-      off: new maps.MarkerImage(markerSvg(false), new maps.Size(18, 28), { offset: new maps.Point(9, 28) }),
-      on: new maps.MarkerImage(markerSvg(true), new maps.Size(24, 34), { offset: new maps.Point(12, 34) }),
-    }),
-    [maps],
-  );
+  // 분류 색마다 표식 그림 한 벌씩 (만든 것은 다시 쓴다)
+  const tone = useClassTone();
+  const imgCache = useRef(new Map<string, KMarkerImage>());
+  const img = (color: string, on: boolean) => {
+    const k = `${color}|${on ? 1 : 0}`;
+    let m = imgCache.current.get(k);
+    if (!m) {
+      m = on
+        ? new maps.MarkerImage(markerSvg(true, color), new maps.Size(24, 34), { offset: new maps.Point(12, 34) })
+        : new maps.MarkerImage(markerSvg(false, color), new maps.Size(18, 28), { offset: new maps.Point(9, 28) });
+      imgCache.current.set(k, m);
+    }
+    return m;
+  };
+  const colorOf = (id: string) => tone(located.find((b) => b.id === id)?.className);
+  const toneSig = located.map((b) => tone(b.className)).join('|');
 
   const fit = () => {
     const map = mapRef.current;
@@ -296,25 +307,25 @@ function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick
     for (const b of located) {
       const c = places.get(b.id)?.center;
       if (!c) continue;
-      const marker = new maps.Marker({ position: new maps.LatLng(c.lat, c.lng), map, image: imgs.off, title: `${b.callNumber ?? ''} ${b.title}`.trim(), clickable: true });
+      const marker = new maps.Marker({ position: new maps.LatLng(c.lat, c.lng), map, image: img(tone(b.className), b.id === selected), title: `${b.callNumber ?? ''} ${b.title}`.trim(), clickable: true });
       maps.event.addListener(marker, 'click', () => handlers.current.onSelect(b.id));
       ms.set(b.id, marker);
     }
     kakaoLog('info', `표식 ${ms.size}개를 찍었습니다`);
     fit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, maps, imgs]);
+  }, [sig, maps, toneSig]);
 
   // 고른 표식은 검게, 그 자리로
   useEffect(() => {
     for (const [id, m] of markers.current) {
-      m.setImage(id === selected ? imgs.on : imgs.off);
+      m.setImage(img(colorOf(id), id === selected));
       m.setZIndex(id === selected ? 10 : 1);
     }
     const c = selected ? places.get(selected)?.center : null;
     if (c && mapRef.current) mapRef.current.panTo(new maps.LatLng(c.lat, c.lng));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, sig]);
+  }, [selected, sig, toneSig]);
 
   useEffect(() => mapRef.current?.setCursor?.(picking ? 'crosshair' : ''), [picking]);
 
@@ -341,9 +352,10 @@ function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick
 
 /** 카카오 지도가 없을 때: 좌표만으로 그린 흑백 도식 (점 = 문헌철) */
 function PlotBoard({ located, places, selected, onSelect, children }: BoardProps & { children: ReactNode }) {
+  const tone = useClassTone();
   const pts = located.flatMap((b) => {
     const c = places.get(b.id)?.center;
-    return c ? [{ id: b.id, c, label: b.callNumber ?? b.title }] : [];
+    return c ? [{ id: b.id, c, label: b.callNumber ?? b.title, color: tone(b.className) }] : [];
   });
   const box = boundsOf(pts.map((p) => p.c));
   const W = 1000;
@@ -368,7 +380,7 @@ function PlotBoard({ located, places, selected, onSelect, children }: BoardProps
           const on = p.id === selected;
           return (
             <g key={p.id} transform={`translate(${x},${y})`} onClick={() => onSelect(p.id)} style={{ cursor: 'pointer' }}>
-              <circle r={on ? 8 : 6} fill={on ? '#111111' : '#EFEA9A'} stroke="#111111" strokeWidth="1.6" />
+              <circle r={on ? 8 : 6} fill={p.color} stroke="#111111" strokeWidth={on ? 2.6 : 1.6} />
               <text x={12} y={4} fontSize="12" fill="#111111" fontFamily="'Courier Prime', 'IBM Plex Mono', monospace">
                 {p.label}
               </text>
@@ -507,6 +519,23 @@ function usePlaceLookup(
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maps, books, gpsPlaces, filenames, tick]);
+}
+
+/** 17단계: 핀 색 = 분류 색 — 지도 오른쪽 아래 작은 범례 (찍힌 분류만) */
+function PinLegend({ books }: { books: BookSummary[] }) {
+  const tone = useClassTone();
+  const names = [...new Set(books.map((b) => b.className ?? ''))];
+  if (!names.length) return null;
+  return (
+    <ul className="pin-legend" aria-label="핀 색 = 분류">
+      {names.map((n) => (
+        <li key={n || '-'}>
+          <i style={{ background: tone(n || null) }} />
+          {n ? `540.${n}` : '미분류'}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** KAKAO DIAG — 카카오 지도·장소 검색이 실제로 되는지 한눈에 (지금 주소, 키, 스크립트, 시험 검색) */

@@ -1,13 +1,15 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { BibCard } from '../components/BibCard';
+import { SearchZone } from '../components/SearchZone';
 import { Dossier } from '../components/Dossier';
 import { FilmStrip, frameName, HeroPhoto, PaperClip } from '../components/Film';
 import { Marked, useMarkContext } from '../components/Marked';
 import { api, type BookSummary, fileUrl, type Photo } from '../lib/api';
 import { inClass, useCatalog } from '../lib/catalog-store';
-import { fanOffset, folderTone, matchFolder, tabStep } from '../lib/folders';
-import { ALL_TRACKS, useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
+import { useClassTone } from '../lib/class-color';
+import { fanOffset, tabStep } from '../lib/folders';
+import { useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
 import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { showError, useUi } from '../lib/store';
@@ -29,16 +31,9 @@ export function FolderColumn({ openId }: { openId: string | null }) {
   const { data, isLoading } = useBooks();
   const { data: tracks } = useAllTracks();
   const cls = useCatalog((s) => s.filter);
-  const q = useUi((s) => s.q);
   const [latestFirst, setLatestFirst] = useState(true);
-  // 사진 속 글자·태그까지 찾으려면 서버 검색으로 서류철을 더한다
-  const params = { ...ALL_TRACKS, q };
-  const searchQ = useQuery({ queryKey: ['search', params], queryFn: () => api.search(params), enabled: !!q.trim(), placeholderData: keepPreviousData });
-  const hitBooks = useMemo(() => new Set((q.trim() ? (searchQ.data?.items ?? []) : []).map((p) => p.bookId)), [q, searchQ.data]);
-  const books = useMemo(
-    () => sortRecords(data?.books ?? [], latestFirst).filter((b) => inClass(cls, b.className) && (!q.trim() || matchFolder(b, q) || hitBooks.has(b.id))),
-    [data, latestFirst, cls, q, hitBooks],
-  );
+  // 17단계: 검색어는 더미를 거르지 않는다 — 더미 위 회색 조닝(SearchZone)에 키워드가 붙은 사진 낱장이 뜬다
+  const books = useMemo(() => sortRecords(data?.books ?? [], latestFirst).filter((b) => inClass(cls, b.className)), [data, latestFirst, cls]);
   const plates = useMemo(() => platesByBook(tracks?.items ?? []), [tracks]);
   const open = openId ? (data?.books.find((b) => b.id === openId) ?? null) : null;
 
@@ -50,7 +45,7 @@ export function FolderColumn({ openId }: { openId: string | null }) {
           모음 <small>/ Archive Collection</small>
         </h2>
         <span className="col-meta">
-          {String(books.length).padStart(2, '0')} FILES{q.trim() ? ` · "${q.trim()}"` : ''}
+          {String(books.length).padStart(2, '0')} FILES
         </span>
         {openId ? (
           <button type="button" className="col-tool" onClick={() => go({ name: 'library' })}>
@@ -62,6 +57,7 @@ export function FolderColumn({ openId }: { openId: string | null }) {
           </button>
         )}
       </header>
+      <SearchZone />
 
       {openId ? (
         <>
@@ -71,7 +67,7 @@ export function FolderColumn({ openId }: { openId: string | null }) {
           </div>
         </>
       ) : (
-        <FolderStack books={books} plates={plates} empty={!isLoading && books.length === 0} filtered={cls !== null || !!q.trim()} />
+        <FolderStack books={books} plates={plates} empty={!isLoading && books.length === 0} filtered={cls !== null} />
       )}
     </section>
   );
@@ -89,10 +85,11 @@ function platesByBook(items: readonly Photo[]) {
 
 /** 열린 서류철 위: 다른 서류철로 바로 가는 계단식 탭 줄 */
 function TabRail({ books, openId }: { books: BookSummary[]; openId: string }) {
+  const tone = useClassTone();
   return (
     <nav className="tab-rail" aria-label="서류철 탭">
       {books.map((b) => (
-        <a key={b.id} href={`#/books/${encodeURIComponent(b.id)}`} className={`rail-tab${b.id === openId ? ' on' : ''}`} style={{ '--fc': folderTone(b.className) } as CSSProperties} title={b.title}>
+        <a key={b.id} href={`#/books/${encodeURIComponent(b.id)}`} className={`rail-tab${b.id === openId ? ' on' : ''}`} style={{ '--fc': tone(b.className) } as CSSProperties} title={b.title}>
           {callOf(b)}
         </a>
       ))}
@@ -117,6 +114,7 @@ function FolderStack({ books, plates, empty, filtered }: { books: BookSummary[];
 }
 
 function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: BookSummary; index: number; photos: Photo[]; offset: number; lifted: boolean; onHover: () => void }) {
+  const tone = useClassTone();
   const ctx = useMarkContext(book);
   const running = useCatalog((s) => !!s.running[book.id]) || book.dossierStatus === 'processing';
   const inTray = useTray((s) => s.entries.filter((e) => e.bookId === book.id).length);
@@ -128,7 +126,7 @@ function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: Bo
     go({ name: 'book', id: book.id });
   };
   const style = {
-    '--fc': folderTone(book.className),
+    '--fc': tone(book.className),
     '--tab-x': `${tabStep(index)}%`,
     transform: `translateY(${offset}px)`,
     zIndex: index + 1,
@@ -203,6 +201,7 @@ function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: Bo
  * ← → 키로 도판을 옮긴다.
  */
 function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }) {
+  const tone = useClassTone();
   const qc = useQueryClient();
   const bookQ = useQuery({ queryKey: ['book', id], queryFn: () => api.book(id) });
   const numbers = useRecordNumbers();
@@ -262,7 +261,7 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
   const abs = b.dossier?.abstract.filter(Boolean) ?? [];
 
   return (
-    <article className="folder folder-open" style={{ '--fc': folderTone(b.className), '--tab-x': '0%' } as CSSProperties} aria-label={`${callOf(b)} 열람`}>
+    <article className="folder folder-open" style={{ '--fc': tone(b.className), '--tab-x': '0%' } as CSSProperties} aria-label={`${callOf(b)} 열람`}>
       <div className="folder-tab">
         {classOf(b) && <span>{classOf(b)}</span>}
         <b>{callOf(b)}</b>

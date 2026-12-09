@@ -2,15 +2,24 @@
  * 13단계 서류철 더미 (DOM 없음, 시험 가능) — 분류마다 종이 색, 색인 탭 위치, 손을 올리면 아래 서류철이 벌어지는 거리.
  */
 
-/** 서류철 종이 색 (참고 3: 파란 서류철 · 분홍 발췌 · 노란 영수증 · 마닐라) — 글자는 늘 #111111 */
-export const FOLDER_TONES = ['#E8E1CC', '#A9BEDD', '#F0CFD3', '#F3EDB8', '#D9DED2', '#DCDCD6'] as const;
+/** 17단계 팔레트 — 서류철 · 지도 핀 · 색인 칩 · 떠 있는 포스트잇이 모두 이 다섯 색만 쓴다 (글자는 늘 #111111) */
+export const PALETTE = { blue: '#5B96F1', red: '#E35F5A', green: '#6ECB7B', yellow: '#FFE431', grey: '#D9D9D9' } as const;
 
-/** 분류 이름 → 늘 같은 종이 색 (미분류는 회색) */
-export function folderTone(className: string | null | undefined): string {
-  if (!className) return FOLDER_TONES[FOLDER_TONES.length - 1]!;
+/** 분류 색 4가지 (+ 미분류 회색이 맨 끝) */
+export const FOLDER_TONES = [PALETTE.blue, PALETTE.red, PALETTE.green, PALETTE.yellow, PALETTE.grey] as const;
+const CLASS_TONES = FOLDER_TONES.slice(0, -1);
+
+/**
+ * 분류 이름 → 늘 같은 색 (미분류는 회색).
+ * order(서고 색인에 등재된 순서)를 주면 앞의 네 분류가 서로 다른 색을 갖는다 → 그다음부터 돌아가며.
+ */
+export function folderTone(className: string | null | undefined, order?: readonly string[]): string {
+  if (!className) return PALETTE.grey;
+  const i = order?.indexOf(className) ?? -1;
+  if (i >= 0) return CLASS_TONES[i % CLASS_TONES.length]!;
   let h = 0;
   for (const ch of className) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
-  return FOLDER_TONES[h % (FOLDER_TONES.length - 1)]!;
+  return CLASS_TONES[h % CLASS_TONES.length]!;
 }
 
 /** 색인 탭 자리: 4칸 계단 (0, 1, 2, 3, 0 …) → 왼쪽에서 % */

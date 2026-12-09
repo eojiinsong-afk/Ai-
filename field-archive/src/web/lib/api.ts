@@ -2,6 +2,7 @@
 import type { ProviderStatus } from '../../server/ai/provider';
 import type { Book, BookSummary } from '../../server/db/repo/books';
 import type { AnalysisStatus, Photo } from '../../server/db/repo/photos';
+import type { PlateHit, PlateSearchResult } from '../../server/db/repo/plate-search';
 import type { SearchResult } from '../../server/db/repo/search';
 import type { SnapshotInfo } from '../../server/demo/snapshot';
 import type { Training } from '../../server/archivist/training';
@@ -12,7 +13,7 @@ import type { IngestResult } from '../../server/ingest/ingest-photo';
 import type { QueueState } from '../../server/queue/worker';
 import type { Domain } from '../../server/vocab/vocabulary';
 
-export type { AirdropState, Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo, Training };
+export type { AirdropState, PlateHit, PlateSearchResult, Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo, Training };
 
 /** GET /api/config — 카카오 키 + 분석 엔진 */
 export interface AppConfigInfo {
@@ -124,6 +125,8 @@ export const api = {
   reanalyzePhoto: (id: string) => call<{ queued: boolean; photo: Photo }>('POST', `/api/photos/${id}/reanalyze`),
   deletePhoto: (id: string) => call<{ ok: true }>('DELETE', `/api/photos/${id}`),
 
+  /** 17단계: 낱장 검색 */
+  searchPlates: (q: string) => call<PlateSearchResult>('GET', `/api/plates/search?q=${encodeURIComponent(q)}`),
   search: (p: SearchParams) => {
     const qs = new URLSearchParams();
     if (p.q.trim()) qs.set('q', p.q.trim());
@@ -143,9 +146,9 @@ export const api = {
   addWord: (word: string, domain: Domain) =>
     call<{ result: { status: 'added' | 'exists'; tag: string }; promoted: number }>('POST', '/api/vocab', { word, domain }),
 
-  /** 공유 PDF 만들기 (data/exports 에 저장) */
-  makeExport: (input: { photoIds: string[]; title: string; keywords: string[]; perPage: 1 | 2 | 4; theme: 'light' | 'dark' }) =>
-    call<{ file: string; url: string; bytes: number; pages: number; records: number; tracks: number; title: string; missing: string[] }>('POST', '/api/exports', input),
+  /** 공유 PDF 만들기 (data/exports 에 저장) · A4 세로/가로 */
+  makeExport: (input: { photoIds: string[]; title: string; keywords: string[]; perPage: 1 | 2 | 4; theme: 'light' | 'dark'; orientation: PdfOrientation }) =>
+    call<{ file: string; url: string; bytes: number; pages: number; records: number; tracks: number; title: string; orientation: PdfOrientation; missing: string[] }>('POST', '/api/exports', input),
   /** 맥 Finder 에서 그 PDF 를 골라 보여 주기 */
   revealExport: (file: string) => call<{ ok: true }>('POST', `/api/exports/${encodeURIComponent(file)}/reveal`),
 
@@ -154,6 +157,8 @@ export const api = {
   setMemo: (id: string, memo: string) => call<{ book: Book }>('PUT', `/api/books/${id}/memo`, { memo }),
   removeAudio: (id: string) => call<{ book: Book }>('DELETE', `/api/books/${id}/audio`),
   startDossier: (id: string) => call<{ started: boolean }>('POST', `/api/books/${id}/dossier`, {}),
+  /** 17단계: 분류 직접 고르기 · 새 분류 만들기 (고른 분류는 다시 분석해도 그대로) */
+  setClass: (id: string, name: string) => call<{ book: Book; newClass: string | null }>('PUT', `/api/books/${id}/class`, { name }),
   editPlate: (id: string, patch: { caption?: string; details?: string[] }) => call<{ photo: Photo }>('PATCH', `/api/photos/${id}/plate`, patch),
   /** 맥북 마이크 녹음 붙이기 (문헌철당 하나, 다시 녹음하면 바뀐다). mime: audio/mp4(Safari) · audio/webm(Chrome) */
   uploadRecording: async (bookId: string, blob: Blob, mime: string): Promise<{ book: Book }> => {
@@ -225,3 +230,6 @@ export const ledgerUrl = (o: { books?: string[]; photos?: string[] } = {}) => {
   return `/api/ledger.csv${qs ? `?${qs}` : ''}`;
 };
 export const MEMO_EXT = /\.(txt|md)$/i;
+
+/** 출력 PDF 방향 — A4 세로(도판 위아래) · 가로(도판 좌우) */
+export type PdfOrientation = 'portrait' | 'landscape';

@@ -63,7 +63,7 @@ describe('AI 훈련 사전 (archivist-keyword-vocab.md)', () => {
 
   it('프로그램 이름은 5글자 이상도 분류명으로 쓴다', () => {
     expect(normalizeClassName('청소년센터', [], ['청소년센터'])).toBe('청소년센터');
-    expect(normalizeClassName('청소년센터', [])).toBe('청소년센');
+    expect(normalizeClassName('청소년센터', [])).toBe('청소년센터'); // 17단계: 8글자까지 그대로
   });
 });
 

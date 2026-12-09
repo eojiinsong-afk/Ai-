@@ -187,7 +187,7 @@ export function Recorder({
           </button>
         )}
         <span className="rec-time" aria-live="polite">
-          {phase === 'recording' && <i className="rec-live" aria-hidden="true" />}
+          {phase === 'recording' && <i className="rec-dot-live" aria-hidden="true" />}
           {clock(phase === 'done' && result ? result.seconds : seconds)}
         </span>
         {phase === 'recording' && <span className="rec-meter" aria-hidden="true"><i /></span>}

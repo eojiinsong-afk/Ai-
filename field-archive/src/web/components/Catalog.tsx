@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useCatalog } from '../lib/catalog-store';
+import { useClassTone } from '../lib/class-color';
 
 const NEW_MS = 10 * 60_000; // 새로 등재된 지 10분 동안 [NEW]
 
@@ -10,6 +11,7 @@ export function CatalogStrip() {
   const filter = useCatalog((s) => s.filter);
   const setFilter = useCatalog((s) => s.setFilter);
   const fresh = useCatalog((s) => s.newClasses);
+  const tone = useClassTone();
   if (!data) return <nav className="catalog-strip" aria-label="분류 색인" />;
   const now = Date.now();
   return (
@@ -22,6 +24,7 @@ export function CatalogStrip() {
         const isNew = (fresh[c.name] ?? 0) > now - NEW_MS;
         return (
           <button key={c.name} type="button" className={`catalog-chip${filter === c.name ? ' on' : ''}${isNew ? ' is-new' : ''}`} onClick={() => setFilter(filter === c.name ? null : c.name)} aria-pressed={filter === c.name}>
+            <i className="chip-tone" style={{ background: tone(c.name) }} aria-hidden="true" />
             540.{c.name} <small>({c.count})</small>
             {isNew && <b className="new-badge">NEW</b>}
           </button>
@@ -29,6 +32,7 @@ export function CatalogStrip() {
       })}
       {data.unclassified > 0 && (
         <button type="button" className={`catalog-chip muted${filter === '' ? ' on' : ''}`} onClick={() => setFilter(filter === '' ? null : '')} aria-pressed={filter === ''}>
+          <i className="chip-tone" style={{ background: tone(null) }} aria-hidden="true" />
           미분류 <small>({data.unclassified})</small>
         </button>
       )}

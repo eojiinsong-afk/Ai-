@@ -30,6 +30,7 @@ export function PostIt() {
   const keywords = useTray((s) => s.keywords);
   const customTitle = useTray((s) => s.customTitle);
   const busy = useTray((s) => s.busy);
+  const orientation = useTray((s) => s.orientation);
   const done = useTray((s) => s.done);
   const { data } = useBooks();
   const books = useMemo(() => new Map((data?.books ?? []).map((b) => [b.id, b])), [data]);
@@ -118,6 +119,22 @@ export function PostIt() {
               title="서류철 PDF 만들기 → 공유 · AirDrop"
             />
             <span className="postit-hint">{busy ? 'PDF 만드는 중…' : 'PDF → 공유'}</span>
+            <span className="orient-pick" role="radiogroup" aria-label="A4 방향">
+              {(['portrait', 'landscape'] as const).map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  role="radio"
+                  aria-checked={orientation === o}
+                  className={`orient-btn ${o}${orientation === o ? ' on' : ''}`}
+                  onClick={() => useTray.getState().setOrientation(o)}
+                  title={o === 'portrait' ? 'A4 세로 — 도판 2장 위아래' : 'A4 가로 — 도판 2장 좌우'}
+                >
+                  <i aria-hidden />
+                  {o === 'portrait' ? '세로' : '가로'}
+                </button>
+              ))}
+            </span>
             {entries.length > 0 && (
               <button type="button" className="postit-clear" onClick={() => useTray.getState().clear()}>
                 비우기

@@ -33,6 +33,8 @@ export interface ExportInput {
   perPage?: PerPage;
   /** 예전 설정 (12단계부터 늘 흰 종이 흑백) */
   theme?: PdfTheme;
+  /** A4 세로(기본) · 가로 — 디자인은 같고, 도판 두 칸이 위아래 ↔ 좌우로 바뀐다 */
+  orientation?: Orientation;
   photos: ExportPhoto[];
   books: Map<string, Book>;
   dataDir: string;
@@ -49,13 +51,12 @@ export interface ExportResult {
 /** 모든 도판 위에 찍는 저작권 문구 */
 export const COPYRIGHT = '© 2026 EOJIN. All rights reserved.';
 
-// ── 크기 (pt) — A4 세로 ──
+// ── 크기 (pt) — A4 세로 · 가로 ──
+export type Orientation = 'portrait' | 'landscape';
+export const ORIENTATIONS: readonly Orientation[] = ['portrait', 'landscape'];
 export const PAGE_W = 595.28;
 export const PAGE_H = 841.89;
-const W = PAGE_W;
-const H = PAGE_H;
 const BODY_L = 14; // 맨 앞 서류철 왼쪽 끝
-const BODY_R = W - 14; // 오른쪽 끝
 /** 계단식 탭: 뒤 → 가운데 → 앞 서류철의 윗변 */
 const STEPS = [20, 27, 34] as const;
 const TAB_H = 15;
@@ -63,10 +64,38 @@ const HOLE_X = 27; // 펀치 구멍 가운데
 const M = 44; // 왼쪽 여백 (펀치 구멍 오른쪽)
 const MR = 22; // 오른쪽 여백
 const TOP = 54; // 탭 머리 아래
-const BOTTOM = H - 26; // 꼬리줄 위
 const GAP = 10; // 사진 두 장 사이
-/** 도판 한 칸 (A4 의 거의 절반) */
-export const SLOT = { x: M, w: W - M - MR, h: (BOTTOM - TOP - GAP) / 2 };
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/**
+ * 쪽 크기와 도판 두 칸. 세로 A4 는 위아래로 가로형 칸 2개,
+ * 가로 A4 는 좌우로 세로형 칸 2개 — 어느 쪽이든 한 장 = A4 의 절반을 꽉 채운다.
+ */
+export function pageGeometry(orientation: Orientation = 'portrait') {
+  const landscape = orientation === 'landscape';
+  const W = landscape ? PAGE_H : PAGE_W;
+  const H = landscape ? PAGE_W : PAGE_H;
+  const BOTTOM = H - 26; // 꼬리줄 위
+  const contentW = W - M - MR;
+  const bodyH = BOTTOM - TOP;
+  const plates: [Box, Box] = landscape
+    ? [
+        { x: M, y: TOP, w: (contentW - GAP) / 2, h: bodyH },
+        { x: M + (contentW - GAP) / 2 + GAP, y: TOP, w: (contentW - GAP) / 2, h: bodyH },
+      ]
+    : [
+        { x: M, y: TOP, w: contentW, h: (bodyH - GAP) / 2 },
+        { x: M, y: TOP + (bodyH - GAP) / 2 + GAP, w: contentW, h: (bodyH - GAP) / 2 },
+      ];
+  return { orientation, W, H, BODY_R: W - 14, BOTTOM, contentW, plates, filmCols: landscape ? 7 : 5 };
+}
+/** 도판 한 칸 (세로 A4 의 거의 절반) */
+export const SLOT = { x: M, w: pageGeometry().plates[0].w, h: pageGeometry().plates[0].h };
 
 const grey = (v: number) => rgb(v / 255, v / 255, v / 255);
 /** 완전한 무채색만 (R = G = B) */
@@ -173,6 +202,10 @@ const isKorean = (cp: number) => (cp >= 0x1100 && cp <= 0x11ff) || (cp >= 0x3000
 
 export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const now = input.now ?? new Date();
+  const geo = pageGeometry(input.orientation);
+  const { W, H, BODY_R, BOTTOM } = geo;
+  /** 요약·밀착 인화의 글 너비 (도판 칸과는 따로) */
+  const SLOT = { x: M, w: geo.contentW };
   const groups = groupByRecord(input.photos.map((e) => ({ ...e, bookId: e.photo.bookId })));
   const bookOf = (id: string) => input.books.get(id);
   const records = groups.length;
@@ -184,7 +217,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
   const allText = [
     input.title,
     input.keywords.join(' '),
-    'ARCHIVIST 건축답사 마이크로필름 서고 요약 초록 도판 필름 밀착 인화 문헌철 미기재 미분류 페이지 통합 분석 전 매',
+    'ARCHIVIST 건축답사 마이크로필름 서고 요약 초록 도판 필름 밀착 인화 문헌철 미기재 미분류 페이지 통합 분석 전 매 PORTRAIT LANDSCAPE',
     COPYRIGHT,
     ...recordBooks.map((b) => (b ? `${b.title} ${b.visitYm ?? ''} ${b.callNumber ?? ''} ${b.className ?? ''} ${ficheRows(b).map(([k, v]) => `${k} ${v}`).join(' ')} ${b.dossier?.abstract.join(' ') ?? ''}` : '')),
     ...input.photos.map((e) => `${plateCaptionOf(e.photo)} ${plateKeywords(e.photo).join(' ')}`),
@@ -349,7 +382,7 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
       `PHOTOS ${pad(tracks)}`,
       `DOSSIERS ${pad(records)}`,
       `PERIOD ${periodOf(recordBooks.map((b) => b?.visitYm ?? null))}`,
-      'A4 · 2 PLATES / PAGE',
+      `A4 ${geo.orientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT'} · 2 PLATES / PAGE`,
     ].join('   ·   ');
     text(pg, meta, M, y + 2, 7.5, INK2, { w: 'mono' });
     y += 16;
@@ -453,21 +486,20 @@ export async function buildSharePdf(input: ExportInput): Promise<ExportResult> {
     const calls = [...new Set(pair.map((p) => callOf(recordBooks[p.gi])))];
     head(pg, { front: callOf(first), mid: first?.className ? `${CLASS_PREFIX}.${first.className}` : 'PLATES', right: `${calls.join(' / ')} · PL.${pair.map((p) => pad(p.idx + 1)).join('–')}` });
     for (const [k, { e, gi, idx }] of pair.entries()) {
-      const x = SLOT.x;
-      const y = TOP + k * (SLOT.h + GAP);
-      rect(pg, x, y, SLOT.w, SLOT.h, { fill: PANEL });
-      const img = await coverImage(e.photo, SLOT.w, SLOT.h, 1800);
-      if (img) pg.drawImage(img, { x, y: H - y - SLOT.h, width: SLOT.w, height: SLOT.h });
-      else text(pg, 'IMAGE NOT FOUND', x + SLOT.w / 2, y + SLOT.h / 2, 8, SUB, { align: 'right' });
-      rect(pg, x, y, SLOT.w, SLOT.h, { stroke: INK, lw: 0.5 });
-      labelBox(pg, x + 10, y + 10, Math.min(320, SLOT.w * 0.62), callOf(recordBooks[gi]), `PL.${pad(idx + 1)}`, plateCaptionOf(e.photo), plateKeywords(e.photo));
-      copyright(pg, x + SLOT.w - 10, y + SLOT.h - 10);
+      const { x, y, w: sw, h: sh } = geo.plates[k]!;
+      rect(pg, x, y, sw, sh, { fill: PANEL });
+      const img = await coverImage(e.photo, sw, sh, 1800);
+      if (img) pg.drawImage(img, { x, y: H - y - sh, width: sw, height: sh });
+      else text(pg, 'IMAGE NOT FOUND', x + sw / 2, y + sh / 2, 8, SUB, { align: 'right' });
+      rect(pg, x, y, sw, sh, { stroke: INK, lw: 0.5 });
+      labelBox(pg, x + 10, y + 10, Math.min(320, sw * 0.62), callOf(recordBooks[gi]), `PL.${pad(idx + 1)}`, plateCaptionOf(e.photo), plateKeywords(e.photo));
+      copyright(pg, x + sw - 10, y + sh - 10);
     }
   }
 
   // ── ③ 필름 밀착 인화 (#141414 · A1, A2 …) ──
   {
-    const cols = 5;
+    const cols = geo.filmCols;
     const pad2 = 14;
     const gx = 8;
     const fy = 74;

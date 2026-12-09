@@ -130,6 +130,17 @@ describe('공유 PDF', () => {
     expect(again.file).toBe(r.file.replace(/\.pdf$/, '-2.pdf'));
   });
 
+  it('17단계: A4 가로를 고르면 모든 쪽이 가로 (842×595), 안 고르면 세로 그대로', async () => {
+    const { bIds } = await seedTwoRecords();
+    const sizes = async (url: string) => (await PDFDocument.load((await app.inject({ method: 'GET', url })).rawPayload)).getPages().map((p) => p.getSize());
+    const land = (await post('/api/exports', { photoIds: bIds, title: '가로', orientation: 'landscape' })).json();
+    expect(land).toMatchObject({ orientation: 'landscape', pages: 4 }); // 도판 수·쪽 수는 세로와 같다 (한 쪽 2장)
+    for (const s of await sizes(land.url)) expect([Math.round(s.width), Math.round(s.height)]).toEqual([842, 595]);
+    const port = (await post('/api/exports', { photoIds: bIds, title: '세로', orientation: 'sideways' })).json();
+    expect(port.orientation).toBe('portrait');
+    for (const s of await sizes(port.url)) expect([Math.round(s.width), Math.round(s.height)]).toEqual([595, 842]);
+  });
+
   it('잘못된 요청은 한국어로 거절한다', async () => {
     expect((await post('/api/exports', { photoIds: [] })).json().error).toContain('트레이');
     expect((await post('/api/exports', { photoIds: ['p_none'] })).statusCode).toBe(400);

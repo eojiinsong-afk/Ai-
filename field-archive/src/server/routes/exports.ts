@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Book, getBook } from '../db/repo/books';
 import { getPhoto, type Photo } from '../db/repo/photos';
 import { exportFileName, PER_PAGE, type PdfTheme, type PerPage, parseCaption, uniqueName } from '../export/layout';
-import { buildSharePdf, type ExportPhoto } from '../export/pdf';
+import { buildSharePdf, type ExportPhoto, type Orientation } from '../export/pdf';
 import { captionSummary } from '../pairing/apply';
 import { type AppContext, UserError } from './context';
 
@@ -39,13 +39,14 @@ export function exportRoutes(app: FastifyInstance, ctx: AppContext, reveal: Reve
   const { db, config } = ctx;
   const dir = path.join(config.dataDir, 'exports');
 
-  app.post<{ Body: { photoIds?: unknown; title?: unknown; keywords?: unknown; perPage?: unknown; theme?: unknown } }>('/api/exports', async (req) => {
+  app.post<{ Body: { photoIds?: unknown; title?: unknown; keywords?: unknown; perPage?: unknown; theme?: unknown; orientation?: unknown } }>('/api/exports', async (req) => {
     const b = req.body ?? {};
     const ids = Array.isArray(b.photoIds) ? [...new Set(b.photoIds.map(String))] : [];
     if (!ids.length) throw new UserError('트레이에 담긴 사진이 없습니다');
     if (ids.length > MAX_PHOTOS) throw new UserError(`한 번에 ${MAX_PHOTOS}장까지 만들 수 있습니다 (지금 ${ids.length}장)`);
     const perPage = (PER_PAGE as readonly number[]).includes(Number(b.perPage)) ? (Number(b.perPage) as PerPage) : 2;
     const theme: PdfTheme = b.theme === 'dark' ? 'dark' : 'light';
+    const orientation: Orientation = b.orientation === 'landscape' ? 'landscape' : 'portrait';
     const keywords = Array.isArray(b.keywords) ? b.keywords.map(String).filter(Boolean).slice(0, 8) : [];
 
     const photos: ExportPhoto[] = [];
@@ -69,7 +70,7 @@ export function exportRoutes(app: FastifyInstance, ctx: AppContext, reveal: Reve
     const fallback = [...books.values()].map((x) => x.title);
     const title = (typeof b.title === 'string' && b.title.trim() ? b.title.trim() : fallback.length > 1 ? `${fallback[0]} 외 ${fallback.length - 1}곳` : (fallback[0] ?? 'FIELD ARCHIVE')).slice(0, 120);
     const now = new Date();
-    const result = await buildSharePdf({ title, keywords, perPage, theme, photos, books, dataDir: config.dataDir, now });
+    const result = await buildSharePdf({ title, keywords, perPage, theme, orientation, photos, books, dataDir: config.dataDir, now });
     fs.mkdirSync(dir, { recursive: true });
     const file = uniqueName(exportFileName(title, now), (n) => fs.existsSync(path.join(dir, n)));
     fs.writeFileSync(path.join(dir, file), result.pdf);
@@ -81,6 +82,7 @@ export function exportRoutes(app: FastifyInstance, ctx: AppContext, reveal: Reve
       records: result.records,
       tracks: result.tracks,
       title,
+      orientation,
       missing,
     };
   });

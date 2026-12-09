@@ -10,7 +10,7 @@ import sharp from 'sharp';
 import { GeminiProvider, type GeminiPart } from '../ai/gemini';
 import type { VisionProvider } from '../ai/provider';
 import { type Db, nowIso, transaction } from '../db/db';
-import { type Book, type Dossier, getBook } from '../db/repo/books';
+import { type Book, BookNotFoundError, type Dossier, getBook } from '../db/repo/books';
 import { getPhoto, listPhotosInBook, type Photo } from '../db/repo/photos';
 import type { EventBus } from '../events/bus';
 import { buildDossierPrompt, type Correction, DOSSIER_SCHEMA, issueCallNumber, normalizeClassName, parseDossier, yymmOf } from './catalog';
@@ -73,6 +73,30 @@ export function listClasses(db: Db): Array<{ name: string; createdAt: string; co
       )
       .all() as Array<{ name: string; createdAt: string; count: number }>
   ).map((r) => ({ ...r, count: Number(r.count) }));
+}
+
+const classLocked = (db: Db, bookId: string) => Number((db.prepare('SELECT class_locked AS l FROM books WHERE id = ?').get(bookId) as { l?: number } | undefined)?.l ?? 0) === 1;
+
+/**
+ * 17단계: 분류를 직접 고르기 (없던 이름이면 새 분류로 등재). 고른 분류는 잠가서 다시 통합 분석해도 바뀌지 않는다.
+ * 분류가 바뀌면 청구기호도 그 분류의 다음 번호로 새로 받는다.
+ */
+export function setBookClass(db: Db, bus: EventBus, bookId: string, raw: string): { book: Book; newClass: string | null } {
+  const book = getBook(db, bookId);
+  if (!book) throw new BookNotFoundError(bookId);
+  const classes = listClasses(db).map((c) => c.name);
+  if (!(raw ?? '').replace(/[^가-힣]/g, '')) throw new Error('분류 이름은 한글 2글자 이상으로 적어 주세요');
+  const className = normalizeClassName(raw, classes, programWords(getTraining(db)));
+  const isNew = !classes.includes(className);
+  const taken = (db.prepare('SELECT call_number FROM books WHERE call_number IS NOT NULL AND id <> ?').all(bookId) as Array<{ call_number: string }>).map((r) => r.call_number);
+  const callNumber = book.callNumber && book.className === className ? book.callNumber : issueCallNumber(className, yymmOf(book.visitYm), taken);
+  transaction(db, () => {
+    db.prepare('UPDATE books SET class_name = ?, call_number = ?, class_locked = 1, updated_at = ? WHERE id = ?').run(className, callNumber, nowIso(), bookId);
+    if (isNew) db.prepare('INSERT OR IGNORE INTO catalog_classes (name, created_at, first_book_id) VALUES (?, ?, ?)').run(className, nowIso(), bookId);
+  });
+  bus.emit({ type: 'books-changed' });
+  if (isNew) bus.emit({ type: 'class-registered', name: className, callNumber, bookId });
+  return { book: getBook(db, bookId)!, newClass: isNew ? className : null };
 }
 
 export function recentCorrections(db: Db, limit = 6): Correction[] {
@@ -193,7 +217,9 @@ export async function runDossier(deps: DossierDeps, bookId: string): Promise<Dos
     // 금지어(건물·벽·창문…)는 단독 키워드에서 뺀다
     ans.details = dropBanned(ans.details, training.banned);
     for (const pl of ans.plates) pl.details = dropBanned(pl.details, training.banned);
-    const className = normalizeClassName(ans.className, classes, programs);
+    // 사용자가 직접 고른 분류(class_locked)는 그대로 둔다
+    const locked = classLocked(db, bookId) && !!book0.className;
+    const className = locked ? book0.className! : normalizeClassName(ans.className, classes, programs);
     const isNew = !classes.includes(className);
     const book = getBook(db, bookId)!;
     const taken = (db.prepare('SELECT call_number FROM books WHERE call_number IS NOT NULL AND id <> ?').all(bookId) as Array<{ call_number: string }>).map((r) => r.call_number);

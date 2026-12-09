@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { PdfTheme, PerPage } from '../../server/export/layout';
-import { api, type Photo } from './api';
+import { api, type PdfOrientation, type Photo } from './api';
 import { safeStorage } from './prefs';
 import { showError, useUi } from './store';
 import { addEntries, addKeywords, moveEntry, moveGroup, removeIds, type TrayEntry } from './tray';
@@ -25,6 +25,8 @@ interface Saved {
   customTitle: string | null;
   perPage: PerPage;
   theme: PdfTheme;
+  /** A4 세로 · 가로 */
+  orientation: PdfOrientation;
 }
 
 interface TrayState extends Saved {
@@ -45,6 +47,7 @@ interface TrayState extends Saved {
   setTitle: (title: string | null) => void;
   setPerPage: (n: PerPage) => void;
   setTheme: (t: PdfTheme) => void;
+  setOrientation: (o: PdfOrientation) => void;
   clear: () => void;
   /** 사진이 지워졌을 때 등 */
   prune: (keep: (e: TrayEntry) => boolean) => void;
@@ -54,7 +57,7 @@ interface TrayState extends Saved {
   closeDone: () => void;
 }
 
-const DEFAULTS: Saved = { entries: [], keywords: [], customTitle: null, perPage: 2, theme: 'light' };
+const DEFAULTS: Saved = { entries: [], keywords: [], customTitle: null, perPage: 2, theme: 'light', orientation: 'portrait' };
 
 function load(): Saved {
   try {
@@ -67,6 +70,7 @@ function load(): Saved {
       customTitle: typeof v.customTitle === 'string' ? v.customTitle : null,
       perPage: v.perPage === 1 || v.perPage === 4 ? v.perPage : 2,
       theme: v.theme === 'dark' ? 'dark' : 'light',
+      orientation: v.orientation === 'landscape' ? 'landscape' : 'portrait',
     };
   } catch {
     return DEFAULTS;
@@ -116,6 +120,7 @@ export const useTray = create<TrayState>((set, get) => ({
   setTitle: (title) => set({ customTitle: title }),
   setPerPage: (perPage) => set({ perPage }),
   setTheme: (theme) => set({ theme }),
+  setOrientation: (orientation) => set({ orientation }),
   clear: () => set({ entries: [], keywords: [], customTitle: null, open: false }),
   prune: (keep) => {
     const entries = get().entries.filter(keep);
@@ -136,7 +141,7 @@ export const useTray = create<TrayState>((set, get) => ({
     if (!s.entries.length || s.busy) return null;
     set({ busy: true });
     try {
-      const r = await api.makeExport({ photoIds: s.entries.map((e) => e.id), title, keywords: s.keywords, perPage: s.perPage, theme: s.theme });
+      const r = await api.makeExport({ photoIds: s.entries.map((e) => e.id), title, keywords: s.keywords, perPage: s.perPage, theme: s.theme, orientation: s.orientation });
       if (r.missing.length) {
         set({ entries: removeIds(get().entries, r.missing) });
         useUi.getState().toast(`지워진 사진 ${r.missing.length}장은 빼고 만들었습니다`);
@@ -164,9 +169,9 @@ export const useTray = create<TrayState>((set, get) => ({
 
 // 고를 때마다 저장 (열림·진행 상태는 빼고)
 useTray.subscribe((s, prev) => {
-  if (s.entries === prev.entries && s.keywords === prev.keywords && s.customTitle === prev.customTitle && s.perPage === prev.perPage && s.theme === prev.theme) return;
+  if (s.entries === prev.entries && s.keywords === prev.keywords && s.customTitle === prev.customTitle && s.perPage === prev.perPage && s.theme === prev.theme && s.orientation === prev.orientation) return;
   try {
-    const saved: Saved = { entries: s.entries, keywords: s.keywords, customTitle: s.customTitle, perPage: s.perPage, theme: s.theme };
+    const saved: Saved = { entries: s.entries, keywords: s.keywords, customTitle: s.customTitle, perPage: s.perPage, theme: s.theme, orientation: s.orientation };
     safeStorage()?.setItem(KEY, JSON.stringify(saved));
   } catch {
     /* 저장 못 해도 이번 창에서는 유지 */

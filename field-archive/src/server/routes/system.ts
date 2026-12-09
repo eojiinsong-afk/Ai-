@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { engineInfo } from '../ai';
 import { countByStatus, promoteExtraTag } from '../db/repo/photos';
+import { searchPlates } from '../db/repo/plate-search';
 import { searchPhotos, tagCounts } from '../db/repo/search';
 import { retryFailed } from '../queue/retry';
 import { DOMAINS, type Domain } from '../vocab/vocabulary';
@@ -65,6 +66,11 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
       offset: q.offset ? Number(q.offset) : undefined,
     });
   });
+
+  // 17단계: 낱장 검색 — 키워드가 그 사진에 붙은 도판만
+  app.get<{ Querystring: { q?: string; limit?: string } }>('/api/plates/search', async (req) =>
+    searchPlates(db, vocabStore.vocabulary, typeof req.query.q === 'string' ? req.query.q : '', req.query.limit ? Number(req.query.limit) || 300 : 300),
+  );
 
   app.get<{ Querystring: { domain?: string; bookId?: string } }>('/api/tags', async (req) => ({
     tags: tagCounts(db, { domain: asDomain(req.query.domain), bookId: req.query.bookId || undefined }),

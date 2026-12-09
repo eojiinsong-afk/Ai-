@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { AUDIO_MIME, audioExtFor, dossierRunning, editPlate, listClasses, runDossier } from '../archivist/run';
+import { AUDIO_MIME, audioExtFor, dossierRunning, editPlate, listClasses, runDossier, setBookClass } from '../archivist/run';
 import { nowIso } from '../db/db';
 import { type Book, getBook, listBooks, setBookGeo } from '../db/repo/books';
 import { getPhoto } from '../db/repo/photos';
@@ -81,6 +81,14 @@ export function archiveRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>('/api/books/:id/dossier', async (req) => {
     mustBook(req.params.id);
     return { started: startDossier(req.params.id) };
+  });
+
+  // 17단계: 분류 직접 고르기 / 새 분류 만들기
+  app.put<{ Params: { id: string }; Body: { name?: unknown } }>('/api/books/:id/class', async (req) => {
+    mustBook(req.params.id);
+    const name = req.body?.name;
+    if (typeof name !== 'string' || name.length > 40) throw new UserError('분류 이름을 적어 주세요');
+    return setBookClass(db, ctx.bus, req.params.id, name);
   });
 
   app.patch<{ Params: { id: string }; Body: { caption?: string; details?: string[] } }>('/api/photos/:id/plate', async (req) => {
