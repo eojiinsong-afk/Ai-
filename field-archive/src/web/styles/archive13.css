@@ -18,7 +18,6 @@
   --sans: 'Futura', 'Jost', 'Noto Sans KR', sans-serif;
   --hl: #EFEA9A;
   --postit: #F9F4B8;
-  --head-h: 46px;
   --bar-h: 34px;
 }
 
@@ -38,24 +37,8 @@ body { font-family: var(--sans); }
   font-family: var(--type) !important;
 }
 
-/* ── 틀: 머리 · 3단 · 아래 상태 줄 ── */
-.ws-frame { display: grid; grid-template-rows: var(--head-h) minmax(0, 1fr); height: 100vh; height: 100dvh; padding-bottom: var(--bar-h); background: var(--canvas); }
-
-.ws-head {
-  display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 16px;
-  border-bottom: 1px solid var(--line); background: var(--canvas);
-}
-.ws-brand { color: var(--ink); text-decoration: none; font: 500 17px/1 var(--sans); letter-spacing: .28em; white-space: nowrap; }
-.ws-head .catalog-strip { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }
-.ws-head .catalog-strip::-webkit-scrollbar { display: none; }
-.ws-head .catalog-key { padding-right: 10px; color: var(--sub); font-size: 10px !important; letter-spacing: .14em; }
-.ws-head .catalog-chip { padding: 3px 9px; border: 0; border-left: 1px solid var(--line-soft); color: var(--sub); font-size: 12px !important; white-space: nowrap; }
-.ws-head .catalog-chip:hover { color: var(--ink); }
-.ws-head .catalog-chip.on { color: var(--canvas); background: var(--ink); font-weight: 700; }
-.ws-head .catalog-chip.on small { color: var(--line-soft); }
-.ws-head .search-wrap { flex: 0 0 260px; margin: 0; }
-.ws-head .search-wrap::before { content: none; }
-.ws-head .search-input { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--line); background: #FFFFFF; color: var(--ink); font: 400 12px var(--type); }
+/* ── 틀: 3단 · 아래 상태 줄 (16단계: 머리줄 없음 — 검색은 떠 있는 포스트잇) ── */
+.ws-frame { display: grid; grid-template-rows: minmax(0, 1fr); height: 100vh; height: 100dvh; padding-bottom: var(--bar-h); background: var(--canvas); }
 
 .ws-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(430px, 1.4fr) minmax(320px, 1fr); min-height: 0; }
 .ws-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: var(--canvas); }
@@ -223,9 +206,10 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 .training-sheet .modal-close { position: sticky; top: 0; float: right; z-index: 2; }
 .training-sheet .training-screen { padding: 0; }
 
-/* ── 포스트잇 출력 바구니 ── */
+/* ── 떠 있는 포스트잇 묶음 (16단계: 검색 + 출력 바구니가 붙어 다님) ── */
+.dock { position: fixed; z-index: 150; width: 268px; display: grid; gap: 6px; }
 .postit {
-  position: fixed; z-index: 150; width: 268px; background: var(--postit); color: var(--ink);
+  position: relative; background: var(--postit); color: var(--ink);
   border: 1px solid rgba(17, 17, 17, .18); box-shadow: 0 1px 1px rgba(0, 0, 0, .06), 0 8px 18px -8px rgba(0, 0, 0, .28) !important;
 }
 .postit::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 6px; background: linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, .035)); pointer-events: none; }
@@ -260,8 +244,6 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 /* ── 좁은 화면: 세 열을 세로로 쌓는다 ── */
 @media (max-width: 1100px) {
   .ws-frame { display: block; height: auto; }
-  .ws-head { position: sticky; top: 0; z-index: 60; flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 12px; }
-  .ws-head .search-wrap { flex: 1 1 100%; }
   .ws-grid { display: block; }
   .ws-col { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .col-map .map-stage { flex: none; height: 52vh; }
@@ -271,7 +253,7 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
   .status-bar { gap: 8px; overflow-x: auto; }
   .sb-counts, .status-bar .analysis-status, .status-bar .demo-reset { display: none; }
   .status-bar .engine-badge { max-width: 52vw; }
-  .postit { width: 236px; }
+  .dock { width: 236px; }
 }
 @media (max-width: 560px) {
   .folder-body { grid-template-columns: 96px minmax(0, 1fr); }
@@ -340,3 +322,18 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 .airdrop-btn.on .airdrop-dot { border-color: #1E6FE0; background: #1E6FE0; animation: rec-blink 1.4s steps(2, start) infinite; }
 /* 모서리를 모두 각지게 하는 전역 규칙(mono.css) 밖 — 녹음·받기 표시는 둥근 점이어야 알아본다 */
 .rec-glyph.dot, .rec-live, .airdrop-dot { border-radius: 50% !important; }
+
+/* ── 16단계: [검색] 포스트잇 ── */
+.note-search { --postit: #E4ECF2; }
+.note-search.active { box-shadow: inset 3px 0 0 var(--ink), 0 1px 1px rgba(0, 0, 0, .06), 0 8px 18px -8px rgba(0, 0, 0, .28) !important; }
+.note-search .postit-head { gap: 6px; }
+.note-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px var(--type); color: #3E4650; }
+.note-body { display: grid; gap: 8px; padding: 10px 12px 12px; }
+.note-input { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--ink); background: #FFFFFF; color: var(--ink); font: 400 12.5px var(--type); }
+.note-input:focus { outline: 2px solid var(--ink); outline-offset: -2px; }
+.note-search .catalog-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 0; padding: 0; border: 0; background: none; }
+.note-search .catalog-key { width: 100%; color: #3E4650; font-size: 10px !important; letter-spacing: .14em; }
+.note-search .catalog-chip { padding: 2px 7px; border: 1px solid rgba(17, 17, 17, .35); background: none; color: var(--ink); font-size: 11.5px !important; white-space: nowrap; }
+.note-search .catalog-chip:hover { border-color: var(--ink); }
+.note-search .catalog-chip.on { background: var(--ink); color: var(--postit); border-color: var(--ink); font-weight: 700; }
+.note-search .catalog-chip.on small { color: var(--postit); }

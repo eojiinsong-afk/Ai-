@@ -3,38 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { DEMO_NOTICE_STOPPED, reloadAfterDemoReset, takeDemoNotice } from '../lib/demo';
 import { queueProgress } from '../lib/records';
-import { useCatalog } from '../lib/catalog-store';
 import { useBooks } from '../lib/queries';
 import { go, useRoute } from '../lib/router';
 import { useKeys } from '../lib/keys-store';
 import { useTray } from '../lib/tray-store';
-import { CatalogStrip } from './Catalog';
 import { showError, useUi } from '../lib/store';
 import { useAudio } from '../lib/sound';
-
-/**
- * 13단계 머리 — 아주 얇게: ARCHIVIST 글자 상표 + 분류 색인(540.○○) + 검색.
- * 엔진·AI 훈련·소리·개수는 아래 고정 상태 줄(StatusBar)로 내렸다.
- */
-export function Header() {
-  return (
-    <header className="ws-head">
-      <a
-        className="ws-brand"
-        href="#/"
-        aria-label="ARCHIVIST 처음 화면"
-        onClick={() => {
-          useUi.getState().clearSearch();
-          useCatalog.getState().setFilter(null);
-        }}
-      >
-        ARCHIVIST
-      </a>
-      <CatalogStrip />
-      <SearchBox />
-    </header>
-  );
-}
 
 /** 아래 고정 상태 줄: 엔진(오류 그대로) · 분석 진행 · 개수 · [AI 훈련] · 소리 · 시연 초기화 */
 export function StatusBar() {
@@ -100,61 +74,10 @@ function AudioControls() {
       <button type="button" className={sfx ? 'on' : ''} aria-pressed={sfx} onClick={toggleSfx} title={sfx ? '효과음 끄기' : '효과음 켜기'}>
         SFX
       </button>
-      <button type="button" className={bgm ? 'on' : ''} aria-pressed={bgm} onClick={toggleBgm} title={bgm ? '배경음 끄기' : '배경음 켜기 (미니멀 테크노)'}>
+      <button type="button" className={bgm ? 'on' : ''} aria-pressed={bgm} onClick={toggleBgm} title={bgm ? '배경음 끄기' : '배경음 켜기 (시티팝)'}>
         BGM
       </button>
     </div>
-  );
-}
-
-/** 통합 검색: 제목·태그·설명·사진 속 글자. ⌘K 로 바로 이동. 레코드 안에서는 그 레코드만 */
-function SearchBox() {
-  const q = useUi((s) => s.q);
-  const setQ = useUi((s) => s.setQ);
-  const clear = useUi((s) => s.clearSearch);
-  const [text, setText] = useState(q);
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => setText(q), [q]);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQ(text);
-    }, 180);
-    return () => clearTimeout(t);
-  }, [text, setQ]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        input.current?.focus();
-        input.current?.select();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  return (
-    <label className="search-wrap">
-      <input
-        ref={input}
-        className="search-input"
-        type="search"
-        placeholder="SEARCH"
-        autoComplete="off"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setText('');
-            clear();
-            input.current?.blur();
-          }
-        }}
-        aria-label="통합 검색 (⌘K)"
-        title="제목·태그·설명·사진 속 글자 (⌘K)"
-      />
-    </label>
   );
 }
 

@@ -1,29 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { fileUrl, ledgerUrl } from '../lib/api';
-import { safeStorage } from '../lib/prefs';
 import { useBooks } from '../lib/queries';
 import { autoTitle, formatBytes, groupEntries } from '../lib/tray';
 import { type ExportDone, useTray } from '../lib/tray-store';
+import { useFoldState } from '../lib/dock-store';
 
-const POS_KEY = 'far.postit';
 const SHARE_TITLE = 'ARCHIVIST Export';
-
-type Pos = { x: number; y: number };
-const loadPos = (): Pos => {
-  try {
-    const v = JSON.parse(safeStorage()?.getItem(POS_KEY) ?? 'null') as Partial<Pos> | null;
-    if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) return { x: v.x!, y: v.y! };
-  } catch {
-    /* 처음 자리 */
-  }
-  // 휴대폰처럼 좁으면 처음에는 오른쪽 아래 (머리·검색을 가리지 않게)
-  if (typeof window !== 'undefined' && window.innerWidth < 700) return { x: window.innerWidth - 250, y: window.innerHeight - 150 };
-  return { x: 16, y: 104 };
-};
-const clampPos = (p: Pos, w = 280, h = 60): Pos => ({
-  x: Math.min(Math.max(0, p.x), Math.max(0, window.innerWidth - w)),
-  y: Math.min(Math.max(0, p.y), Math.max(0, window.innerHeight - h)),
-});
 
 /** 브라우저가 이 파일을 공유 창(AirDrop)으로 넘길 수 있는지 */
 const canShareFile = (f: File | null): f is File => !!f && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (navigator.canShare?.({ files: [f] }) ?? false);
@@ -39,7 +21,7 @@ const download = (done: ExportDone) => {
 };
 
 /**
- * 13단계 출력 바구니 — 떠 있는 노란 포스트잇 (#F9F4B8 · 모서리 0). 머리를 잡고 끌어 옮긴다 (자리는 저장).
+ * 13단계 출력 바구니 — 노란 포스트잇 (#F9F4B8 · 모서리 0). 16단계부터 검색 포스트잇과 한 묶음(Dock)으로 붙어 다닌다.
  * [+ 출력 담기] 로 담은 도판이 줄마다 (작은 사진 · 타자기 청구기호 · ×).
  * 빈 원 ○ 를 누르면 서류철 모양 PDF 를 만들고 → 맥 공유 창(AirDrop)을 연다. 공유 창이 없으면 바로 내려받는다.
  */
@@ -54,42 +36,9 @@ export function PostIt() {
   const groups = groupEntries(entries);
   const title = customTitle ?? autoTitle(keywords, groups.map((g) => books.get(g.bookId)?.title ?? ''));
 
-  const [pos, setPos] = useState<Pos>(loadPos);
-  const [folded, setFolded] = useState(() => typeof window !== 'undefined' && window.innerWidth < 700);
+  const [folded, setFolded] = useFoldState('tray');
   const [status, setStatus] = useState<string>('');
   const [retryShare, setRetryShare] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number; id: number } | null>(null);
-
-  // 창 크기가 바뀌어도 화면 안에
-  useEffect(() => {
-    const fit = () => setPos((p) => clampPos(p, box.current?.offsetWidth, box.current?.offsetHeight));
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, []);
-
-  const onDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    e.preventDefault();
-    drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, id: e.pointerId };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  };
-  const onMove = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    setPos(clampPos({ x: e.clientX - d.dx, y: e.clientY - d.dy }, box.current?.offsetWidth, box.current?.offsetHeight));
-  };
-  const onUp = (e: React.PointerEvent) => {
-    if (!drag.current) return;
-    drag.current = null;
-    (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-    try {
-      safeStorage()?.setItem(POS_KEY, JSON.stringify(pos));
-    } catch {
-      /* 이번 창에서만 */
-    }
-  };
 
   const share = async (d: ExportDone) => {
     if (!canShareFile(d.share)) return false;
@@ -129,16 +78,11 @@ export function PostIt() {
   };
 
   return (
-    <aside
-      ref={box}
-      className={`postit${folded ? ' folded' : ''}`}
-      style={{ left: pos.x, top: pos.y }}
-      aria-label="출력 바구니"
-    >
-      <header className="postit-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} title="잡고 끌어서 옮기기">
+    <section className={`postit note-tray${folded ? ' folded' : ''}`} aria-label="출력 바구니">
+      <header className="postit-head" title="잡고 끌어서 옮기기 (검색과 함께 움직임)">
         <span className="postit-title">출력 바구니</span>
         <span className="postit-count">{String(entries.length).padStart(2, '0')}</span>
-        <button type="button" className="postit-fold" onClick={() => setFolded((v) => !v)} aria-expanded={!folded} aria-label={folded ? '펼치기' : '접기'}>
+        <button type="button" className="postit-fold" onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-label={folded ? '펼치기' : '접기'}>
           {folded ? '+' : '–'}
         </button>
       </header>
@@ -210,6 +154,6 @@ export function PostIt() {
           )}
         </>
       )}
-    </aside>
+    </section>
   );
 }

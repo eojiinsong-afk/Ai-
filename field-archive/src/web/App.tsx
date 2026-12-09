@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { KeysModal } from './components/KeysModal';
 import { ConfirmModal, DropOverlay, Toasts } from './components/Overlays';
-import { Header, StatusBar } from './components/Shell';
-import { PostIt } from './components/PostIt';
+import { StatusBar } from './components/Shell';
+import { Dock } from './components/Dock';
 import { useIntake } from './lib/intake-store';
 import { dropOnBook, dropOnLibrary } from './lib/drop-actions';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -77,7 +77,6 @@ export function App() {
   return (
     <>
       <div className="ws-frame">
-        <Header />
         <main className="ws-grid">
           <MapColumn openId={bookId} />
           <FolderColumn openId={bookId} />
@@ -87,7 +86,7 @@ export function App() {
         </main>
         <StatusBar />
       </div>
-      <PostIt />
+      <Dock />
       {route.name === 'training' && (
         <div className="modal-backdrop training-modal" onMouseDown={(e) => e.target === e.currentTarget && go(lastRoute.current)}>
           <div className="modal training-sheet" role="dialog" aria-modal="true" aria-label="AI 훈련">
