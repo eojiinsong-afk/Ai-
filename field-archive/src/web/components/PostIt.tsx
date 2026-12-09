@@ -145,7 +145,7 @@ export function PostIt() {
       {!folded && (
         <>
           {entries.length === 0 ? (
-            <p className="postit-empty">사진·서류철의 [+ 출력 담기] 로 담으면 여기에 쌓입니다.</p>
+            <p className="postit-empty">비어 있음</p>
           ) : (
             <ol className="postit-rows">
               {entries.map((e) => {
@@ -173,7 +173,7 @@ export function PostIt() {
               aria-label="서류철 PDF 만들고 공유 (AirDrop)"
               title="서류철 PDF 만들기 → 공유 · AirDrop"
             />
-            <span className="postit-hint">{busy ? 'PDF 만드는 중…' : '← 누르면 서류철 PDF → 공유 · AirDrop'}</span>
+            <span className="postit-hint">{busy ? 'PDF 만드는 중…' : 'PDF → 공유'}</span>
             {entries.length > 0 && (
               <button type="button" className="postit-clear" onClick={() => useTray.getState().clear()}>
                 비우기

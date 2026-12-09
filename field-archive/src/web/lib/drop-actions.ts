@@ -39,7 +39,7 @@ export async function attachSide(bookId: string, side: File[] | undefined) {
   try {
     const text = (await Promise.all(memos.map((f) => f.text()))).join('\n').trim();
     if (text) await api.setMemo(bookId, text);
-    ui.toast(`글 메모 ${memos.length}개 접수 — 사진이 다 올라가면 통합 분석을 시작합니다`);
+    ui.toast(`메모 ${memos.length}개 접수`);
   } catch (err) {
     showError(err);
     return;

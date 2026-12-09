@@ -207,6 +207,7 @@ export async function runDossier(deps: DossierDeps, bookId: string): Promise<Dos
       details: ans.details,
       abstract: ans.abstract,
       transcript: hasAudio ? ans.transcript : '',
+      spokenPlace: ans.spokenPlace,
       model: provider.model,
       analyzedAt: nowIso(),
     };

@@ -1,16 +1,16 @@
 /**
- * 인더스트리얼 / 미니멀 테크노 결의 UI 효과음 + 배경음 스위치.
- * 소리 파일 없이 브라우저 안의 신디사이저(Web Audio API)로 그때그때 만든다.
- *  · tick     : 클릭 — 마른 사각파 틱 + 높은 잡음 '칙'
- *  · blip     : 사진 위에 조준선이 올라갈 때 — 짧은 킥처럼 '둥'
- *  · sweep    : 레이저 스캔 — 필터가 위로 훑는 톱니파 + 잡음
- *  · lock     : 스캔 시작 — 삑-삑
- *  · confirm  : 사진 한 장 분석 끝 — 금속성 '칭'
- *  · complete : 전체 분석 완료 — 킥 + 단조 화음 찌르기 + 메아리
- * 효과음(SFX)·배경음(BGM)은 위쪽 바에서 따로 끄고 켜며(MUTE 는 둘 다), 고른 값은 이 기기에 기억한다.
+ * 15단계: 타자기 효과음 + 배경음 스위치. 소리 파일 없이 브라우저 안의 신디사이저(Web Audio API)로 그때그때 만든다.
+ *  · tick     : 클릭 — 글쇠 한 번 '탁'
+ *  · key      : 글자 입력 — 가벼운 글쇠
+ *  · blip     : 사진 위에 올라갈 때 — 아주 살짝
+ *  · sweep    : 더미 사진 위 — 종이 롤러 드르륵
+ *  · lock     : 분석 시작 — 글쇠 두 번
+ *  · confirm  : 사진 한 장 분석 끝 — 스페이스바 '턱'
+ *  · complete : 전체 분석 완료 — 캐리지 리턴 드르륵 + 종 '띵'
+ * 효과음(SFX)·배경음(BGM)은 아래쪽 바에서 따로 끄고 켜며(MUTE 는 둘 다), 고른 값은 이 기기에 기억한다.
  */
 import { create } from 'zustand';
-import { kick, noiseHit, ready, unlockAudio, whenUnlocked } from './audio-engine';
+import { type Engine, noiseHit, ready, strike, unlockAudio, whenUnlocked } from './audio-engine';
 import { startBgm, stopBgm } from './bgm';
 import { BGM_KEY, MIN_GAP_MS, parseBgmPref, parseSoundPref, shouldPlay, SOUND_KEY, type SoundName, VOICES } from './sound-core';
 
@@ -95,126 +95,53 @@ export function play(name: SoundName, force = false) {
   const now = performance.now();
   if (!shouldPlay(last[name], now, name)) return;
   last[name] = now;
-  const c = e.ctx;
-  const t = c.currentTime + 0.003;
-  const out = c.createGain();
-  out.connect(e.sfx);
+  const t = e.ctx.currentTime + 0.003;
+  voice(e, name, t);
+}
 
-  if (name === 'tick') {
-    const v = VOICES.tick;
-    const o = c.createOscillator();
-    o.type = 'square';
-    o.frequency.setValueAtTime(v.freq, t);
-    o.frequency.exponentialRampToValueAtTime(v.freq * 0.4, t + v.dur);
-    const sh = c.createWaveShaper();
-    sh.curve = e.drive;
-    out.gain.setValueAtTime(v.gain, t);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
-    o.connect(sh).connect(out);
-    o.start(t);
-    o.stop(t + v.dur + 0.01);
-    noiseHit(e, e.sfx, t, { type: 'highpass', freq: 5200, gain: v.noise, dur: v.dur * 0.7 });
-  } else if (name === 'blip') {
-    const v = VOICES.blip;
-    kick(e, out, t, { from: v.from, to: v.to, gain: v.gain, dur: v.dur });
-    out.gain.value = 1;
-    noiseHit(e, e.sfx, t, { type: 'bandpass', freq: 3200, q: 2, gain: 0.08, dur: 0.012 });
+/** 종이 롤러(플래튼) 드르륵: 작은 딸깍이 n 번 */
+function ratchet(e: Engine, t: number, n: number, dur: number, gain: number) {
+  for (let i = 0; i < n; i++) {
+    const s = t + (dur * i) / n + Math.random() * 0.006;
+    noiseHit(e, e.sfx, s, { type: 'bandpass', freq: 3600 + Math.random() * 900, q: 3, gain: gain * (0.6 + 0.4 * Math.sin((Math.PI * i) / n)), dur: 0.007 });
+  }
+}
+
+/** 소리 하나를 t 초에 예약 (미리 듣기 파일 만들 때도 쓴다) */
+export function voice(e: Engine, name: SoundName, t: number) {
+  const c = e.ctx;
+  if (name === 'tick' || name === 'key' || name === 'blip' || name === 'confirm') {
+    const v = VOICES[name];
+    strike(e, e.sfx, t, { ...v, release: name !== 'blip' });
   } else if (name === 'sweep') {
     const v = VOICES.sweep;
-    const o = c.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.value = 55;
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = v.q;
-    bp.frequency.setValueAtTime(v.from, t);
-    bp.frequency.exponentialRampToValueAtTime(v.to, t + v.dur);
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.exponentialRampToValueAtTime(v.gain, t + 0.03);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
-    o.connect(bp).connect(out);
-    o.start(t);
-    o.stop(t + v.dur + 0.02);
-    noiseHit(e, e.sfx, t + v.dur * 0.6, { type: 'highpass', freq: 6000, gain: 0.05, dur: v.dur * 0.4 });
+    ratchet(e, t, v.clicks, v.dur, v.gain);
   } else if (name === 'lock') {
     const v = VOICES.lock;
-    v.freqs.forEach((f, i) => {
-      const s = t + i * v.gap;
-      const o = c.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      const g = c.createGain();
-      g.gain.setValueAtTime(v.gain, s);
-      g.gain.setValueAtTime(v.gain, s + v.dur * 0.8);
-      g.gain.exponentialRampToValueAtTime(0.0001, s + v.dur);
-      o.connect(g).connect(e.sfx);
-      o.start(s);
-      o.stop(s + v.dur + 0.01);
-    });
-  } else if (name === 'confirm') {
-    const v = VOICES.confirm;
-    for (const f of v.freqs) {
-      const o = c.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      const g = c.createGain();
-      g.gain.setValueAtTime(v.gain / v.freqs.length, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
-      o.connect(g).connect(e.sfx);
-      o.start(t);
-      o.stop(t + v.dur + 0.01);
-    }
-    noiseHit(e, e.sfx, t, { type: 'bandpass', freq: 4800, q: 8, gain: 0.14, dur: 0.08 });
+    strike(e, e.sfx, t, { ...VOICES.tick, gain: v.gain });
+    strike(e, e.sfx, t + v.gap, { ...VOICES.tick, body: 190, gain: v.gain * 0.85 });
   } else {
+    // 캐리지 리턴: 드르륵 당겨지고 → 끝에서 '쿵' → 종 '띵'
     const v = VOICES.complete;
-    kick(e, e.sfx, t, { from: v.kick, to: 40, gain: 0.7, dur: 0.45 });
-    kick(e, e.sfx, t + 0.18, { from: v.kick, to: 40, gain: 0.45, dur: 0.3 });
-    // 단조 화음: 필터가 열렸다 닫히며 '찌르는' 소리 → 메아리
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.Q.value = 8;
-    lp.frequency.setValueAtTime(300, t);
-    lp.frequency.exponentialRampToValueAtTime(3400, t + 0.12);
-    lp.frequency.exponentialRampToValueAtTime(500, t + v.dur);
-    const delay = c.createDelay(1);
-    delay.delayTime.value = 0.18;
-    const fb = c.createGain();
-    fb.gain.value = 0.42;
-    delay.connect(fb).connect(delay);
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.exponentialRampToValueAtTime(v.gain, t + 0.01);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
-    lp.connect(out);
-    lp.connect(delay);
-    const wet = c.createGain();
-    wet.gain.value = 0.4;
-    delay.connect(wet).connect(e.sfx);
-    wet.gain.setValueAtTime(0.4, t + v.dur);
-    wet.gain.linearRampToValueAtTime(0, t + v.dur + 1.2);
-    for (const f of v.chord) {
-      for (const det of [-7, 7]) {
-        const o = c.createOscillator();
-        o.type = 'sawtooth';
-        o.frequency.value = f;
-        o.detune.value = det;
-        o.connect(lp);
-        o.start(t);
-        o.stop(t + v.dur + 0.05);
-      }
-    }
-    // 올라가는 확인 블립 세 개
-    [880, 1320, 1760].forEach((f, i) => {
-      const s = t + 0.32 + i * 0.09;
+    ratchet(e, t, v.ratchet, 0.38, 0.12);
+    strike(e, e.sfx, t + 0.4, { body: 95, click: 900, dur: 0.07, gain: 0.32 });
+    const bt = t + 0.44;
+    for (const [mult, g] of [
+      [1, 1],
+      [2.76, 0.35],
+      [5.4, 0.12],
+    ] as const) {
       const o = c.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      const g = c.createGain();
-      g.gain.setValueAtTime(0.09, s);
-      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.07);
-      o.connect(g).connect(e.sfx);
-      o.start(s);
-      o.stop(s + 0.08);
-    });
+      o.type = 'sine';
+      o.frequency.value = v.bell * mult;
+      const gn = c.createGain();
+      gn.gain.setValueAtTime(0.0001, bt);
+      gn.gain.exponentialRampToValueAtTime(v.gain * g, bt + 0.004);
+      gn.gain.exponentialRampToValueAtTime(0.0001, bt + v.dur / mult ** 0.5);
+      o.connect(gn).connect(e.sfx);
+      o.start(bt);
+      o.stop(bt + v.dur + 0.05);
+    }
   }
 }
 
@@ -231,7 +158,16 @@ export function installUiSounds(): () => void {
   let hovered: Element | null = null;
   const down = (e: PointerEvent | KeyboardEvent) => {
     unlockAudio();
-    if (e instanceof KeyboardEvent && e.key !== 'Enter' && e.key !== ' ') return;
+    if (e instanceof KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit', 'file'].includes((t as HTMLInputElement).type)) || t.isContentEditable);
+      // 글 칸에서 글자를 치면 타자기 글쇠, 줄바꿈은 스페이스바 소리
+      if (typing && !e.metaKey && !e.ctrlKey && !e.repeat) {
+        if (e.key.length === 1 || e.key === 'Backspace') return play(e.key === ' ' ? 'confirm' : 'key');
+        if (e.key === 'Enter') return play('confirm');
+      }
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+    }
     const el = e.target instanceof Element ? e.target.closest(CLICKABLE) : null;
     if (el && !(el as HTMLButtonElement).disabled) play('tick');
   };

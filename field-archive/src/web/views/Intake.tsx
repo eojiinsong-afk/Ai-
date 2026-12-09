@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { GeoInput } from '../components/GeoInput';
 import { type Recording, Recorder } from '../components/Recorder';
@@ -44,12 +44,12 @@ export function IntakeView() {
     if (folder && !title) setTitle(folder);
     const side = groups.flatMap((g) => g.side ?? []);
     if (side.length) void appendMemoFiles(side);
-    if (!n) useUi.getState().toast('사진 파일이 없습니다 (jpg · heic · png …)', 'error');
+    if (!n) useUi.getState().toast('사진 없음', 'error');
   };
 
   const empty = files.length === 0 && !rec && !memo.trim();
   const submit = async () => {
-    if (empty) return useUi.getState().toast('사진 · 녹음 · 메모 중 하나는 있어야 접수됩니다', 'error');
+    if (empty) return useUi.getState().toast('비어 있음', 'error');
     setBusy(true);
     try {
       const { book } = await api.createBook({ title: title.trim() || defaultTitle() });
@@ -58,7 +58,7 @@ export function IntakeView() {
       if (memo.trim()) await api.setMemo(book.id, memo.trim());
       if (geo) await api.setGeo(book.id, { lat: geo.lat, lng: geo.lng });
       analyzeAfterUploads(book.id);
-      useUi.getState().toast(`접수 — 도판 ${files.length}장${rec ? ' · 녹음 1개' : ''}${memo.trim() ? ' · 메모' : ''}${geo ? ' · 좌표' : ''} → 올리기가 끝나면 통합 분석을 시작합니다`);
+      useUi.getState().toast(`접수 · ${files.length}장${rec ? ' · 녹음' : ''}${memo.trim() ? ' · 메모' : ''}${geo ? ' · 좌표' : ''}`);
       void qc.invalidateQueries({ queryKey: ['books'] });
       void qc.invalidateQueries({ queryKey: ['places'] });
       // 미리보기 주소는 올리기 카드가 따로 만든다 — 여기 것은 비운다
@@ -83,7 +83,6 @@ export function IntakeView() {
         <h2>
           추가 <small>/ Intake</small>
         </h2>
-        <span className="col-meta">사진 · 녹음 · 메모 → 서류철 하나</span>
       </header>
 
       <div className="intake-grid">
@@ -98,8 +97,7 @@ export function IntakeView() {
         >
           {files.length === 0 ? (
             <div className="intake-empty">
-              <strong>사진을 여기에 끌어다 놓기</strong>
-              <span>JPG · HEIC · PNG · 폴더째 놓아도 됩니다</span>
+              <strong>사진 놓기</strong>
             </div>
           ) : (
             <ol className="intake-thumbs">
@@ -121,6 +119,7 @@ export function IntakeView() {
             <button type="button" className="text-btn" onClick={() => folderInput.current?.click()}>
               폴더 선택
             </button>
+            <AirdropSwitch />
             {files.length > 0 && (
               <>
                 <span className="count">
@@ -152,26 +151,56 @@ export function IntakeView() {
         <div className="intake-form">
           <label className="field">
             <span>제목</span>
-            <input type="text" value={title} placeholder={`${defaultTitle()} (비우면 분석 뒤 핵심 프로그램 이름으로)`} onChange={(e) => setTitle(e.target.value)} />
+            <input type="text" value={title} placeholder={defaultTitle()} onChange={(e) => setTitle(e.target.value)} />
           </label>
           <div className="field">
-            <span>녹음 — 맥북 마이크</span>
+            <span>녹음</span>
             <Recorder key={round} busy={busy} onRecorded={setRec} onCleared={() => setRec(null)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} />
           </div>
           <label className="field">
             <span>메모</span>
-            <textarea rows={5} value={memo} placeholder="현장에서 본 것 · 디테일 이름 (적은 말이 키워드보다 먼저 쓰입니다)" onChange={(e) => setMemo(e.target.value)} />
+            <textarea rows={5} value={memo} onChange={(e) => setMemo(e.target.value)} />
           </label>
           <div className="field">
-            <span>좌표 (선택)</span>
+            <span>좌표</span>
             <GeoInput value={geo} live onSave={setGeo} onClear={() => setGeo(null)} />
           </div>
           <button type="button" className="submit-btn" onClick={() => void submit()} disabled={busy || empty}>
             {busy && <span className="spinner" />}추가 · 분석 시작
           </button>
-          <p className="fine">사진은 올라가는 대로 하나씩 읽고, 모두 올라가면 사진 + 녹음 + 메모를 한 번에 AI 에게 보내 청구기호 · 키워드 · 초록을 만듭니다.</p>
         </div>
       </div>
     </div>
+  );
+}
+
+/** 15단계: [AirDrop 받기] — 켜 두면 '다운로드' 폴더에 새로 들어온 사진이 바로 이 칸에 들어온다 */
+function AirdropSwitch() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['airdrop'], queryFn: api.airdrop, staleTime: 30_000 });
+  const [busy, setBusy] = useState(false);
+  const on = !!q.data?.on;
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      qc.setQueryData(['airdrop'], await api.setAirdrop(!on));
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`text-btn airdrop-btn${on ? ' on' : ''}`}
+      aria-pressed={on}
+      disabled={busy || q.isPending}
+      title={q.data?.dir}
+      onClick={() => void toggle()}
+    >
+      <i className="airdrop-dot" aria-hidden="true" />
+      {on ? 'AirDrop 받는 중' : 'AirDrop 받기'}
+    </button>
   );
 }

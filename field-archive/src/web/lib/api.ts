@@ -6,12 +6,13 @@ import type { SearchResult } from '../../server/db/repo/search';
 import type { SnapshotInfo } from '../../server/demo/snapshot';
 import type { Training } from '../../server/archivist/training';
 import type { BookPlace } from '../../server/geo/places';
+import type { AirdropState } from '../../server/routes/airdrop';
 import type { LiveEvent } from '../../server/events/bus';
 import type { IngestResult } from '../../server/ingest/ingest-photo';
 import type { QueueState } from '../../server/queue/worker';
 import type { Domain } from '../../server/vocab/vocabulary';
 
-export type { Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo, Training };
+export type { AirdropState, Book, BookPlace, BookSummary, Domain, IngestResult, LiveEvent, Photo, SearchResult, SnapshotInfo, Training };
 
 /** GET /api/config — 카카오 키 + 분석 엔진 */
 export interface AppConfigInfo {
@@ -172,6 +173,9 @@ export const api = {
 
   // ── 12단계: 소재지 좌표 · AI 훈련 ──
   places: () => call<{ places: BookPlace[] }>('GET', '/api/places'),
+  /** 15단계: [AirDrop 받기] */
+  airdrop: () => call<AirdropState>('GET', '/api/airdrop'),
+  setAirdrop: (on: boolean) => call<AirdropState>('POST', '/api/airdrop', { on }),
   setGeo: (id: string, body: { text: string } | { lat: number; lng: number } | { clear: true }) => call<{ book: Book; places: BookPlace[] }>('PUT', `/api/books/${id}/geo`, body),
   training: () => call<Training>('GET', '/api/training'),
   trainingPreview: (mode: 'photo' | 'dossier') => call<{ text: string }>('GET', `/api/training/preview?mode=${mode}`),

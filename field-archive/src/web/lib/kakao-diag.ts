@@ -41,7 +41,7 @@ export interface LookupOutcome {
 export function summarizeLookup(tries: Array<{ query: string; status: PlaceSearchStatus; count: number }>, found: { place: string; query: string; why: 'name' | 'address' } | null): LookupOutcome {
   const tried = tries.map((t) => t.query);
   if (found) return { status: 'found', message: `"${found.query}" → ${found.place}${found.why === 'address' ? ' (주소로 맞춤)' : ''}`, tried };
-  if (!tries.length) return { status: 'no_query', message: '프로젝트·파일 이름에서 장소 이름을 찾지 못했습니다 (예: 202604_공간 사옥 답사)', tried };
+  if (!tries.length) return { status: 'no_query', message: '장소 이름 없음 — 녹음에서 주소를 말하거나 좌표 입력', tried };
   const bad = tries.find((t) => t.status === 'ERROR' || t.status === 'TIMEOUT' || t.status === 'EXCEPTION');
   if (bad) return { status: 'error', message: placeStatusText(bad.status, bad.query), tried };
   return { status: 'not_found', message: tries.map((t) => placeStatusText(t.status, t.query, t.count)).join(' / '), tried };

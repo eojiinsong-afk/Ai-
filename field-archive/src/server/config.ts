@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -100,6 +101,8 @@ const envSchema = z.object({
   KAKAO_JS_KEY: str(''),
   KAKAO_REST_KEY: str(''),
   PDF_AUTHOR: str('Eojin SONG'),
+  /** 15단계: [AirDrop 받기] 가 지켜볼 폴더 (비우면 ~/Downloads) */
+  INTAKE_DIR: str(''),
   GEMINI_API_KEY: str(''),
   GEMINI_MODEL: str(DEFAULT_GEMINI_MODEL),
   GEMINI_BASE_URL: str('https://generativelanguage.googleapis.com'),
@@ -138,6 +141,8 @@ export interface AppConfig {
   gemini: { apiKey: string; model: string; baseUrl: string; maxPx: number };
   kakao: { jsKey: string; restKey: string };
   pdfAuthor: string;
+  /** 15단계: AirDrop 으로 받은 파일이 떨어지는 폴더 (절대 경로) */
+  intakeDir: string;
 }
 
 export class ConfigError extends Error {
@@ -179,6 +184,7 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
     gemini: { apiKey: e.GEMINI_API_KEY.trim(), model: e.GEMINI_MODEL.trim() || DEFAULT_GEMINI_MODEL, baseUrl: e.GEMINI_BASE_URL.replace(/\/+$/, ''), maxPx: e.GEMINI_MAX_PX },
     kakao: { jsKey: e.VITE_KAKAO_JS_KEY || e.KAKAO_JS_KEY, restKey: e.KAKAO_REST_KEY },
     pdfAuthor: e.PDF_AUTHOR,
+    intakeDir: e.INTAKE_DIR.trim() ? path.resolve(projectRoot, e.INTAKE_DIR.trim().replace(/^~(?=\/|$)/, os.homedir())) : path.join(os.homedir(), 'Downloads'),
   };
 }
 

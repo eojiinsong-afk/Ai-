@@ -528,7 +528,7 @@ function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: Ph
   const pinned = training?.fewshot.some((f) => f.photoId === photo.id) ?? false;
   const [pinning, setPinning] = useState(false);
   const pin = async () => {
-    if (!pinned && !photo.plateCaption.trim() && !tags.length) return useUi.getState().toast('캡션이나 디테일 칩을 먼저 고쳐 주세요 — 고친 내용이 AI 예시가 됩니다', 'error');
+    if (!pinned && !photo.plateCaption.trim() && !tags.length) return useUi.getState().toast('캡션·칩을 먼저 고쳐 주세요', 'error');
     setPinning(true);
     try {
       await api.setFewshot(photo.id, !pinned);
@@ -557,7 +557,7 @@ function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: Ph
       <TextField
         key={`c${photo.updatedAt}`}
         value={photo.plateCaption}
-        placeholder="도판 캡션 — 통합 분석이 메모·음성에서 맞춰 붙입니다 (눌러서 고치기)"
+        placeholder="도판 캡션"
         className="plate-caption-input"
         ariaLabel="도판 캡션"
         onSave={(caption) => save({ caption })}

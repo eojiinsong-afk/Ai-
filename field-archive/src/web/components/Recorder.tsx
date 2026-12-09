@@ -179,14 +179,15 @@ export function Recorder({
       <div className="rec-row">
         {phase === 'recording' ? (
           <button type="button" className="rec-btn on" onClick={stop}>
-            <span className="rec-glyph" aria-hidden="true">■</span> 녹음 정지
+            <span className="rec-glyph stop" aria-hidden="true" /> 녹음 정지
           </button>
         ) : (
           <button type="button" className="rec-btn" onClick={() => void start()} disabled={busy}>
-            <span className="rec-glyph" aria-hidden="true">●</span> {phase === 'done' ? '다시 녹음' : '녹음 시작'}
+            <span className="rec-glyph dot" aria-hidden="true" /> {phase === 'done' ? '다시 녹음' : '녹음 시작'}
           </button>
         )}
         <span className="rec-time" aria-live="polite">
+          {phase === 'recording' && <i className="rec-live" aria-hidden="true" />}
           {clock(phase === 'done' && result ? result.seconds : seconds)}
         </span>
         {phase === 'recording' && <span className="rec-meter" aria-hidden="true"><i /></span>}
@@ -204,7 +205,7 @@ export function Recorder({
       {keepPlayback && phase === 'done' && result && <audio className="rec-play" controls src={result.url} />}
       {(phase === 'recording' || text) && listen && canListen && (
         <p className="rec-live">
-          {text || <span className="muted">말하는 내용이 여기에 미리 보입니다 (ko-KR)…</span>}
+          {text || <span className="muted">…</span>}
         </p>
       )}
       {phase === 'done' && text && onTranscript && (

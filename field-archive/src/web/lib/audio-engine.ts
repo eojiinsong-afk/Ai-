@@ -110,3 +110,25 @@ export function kick(e: Engine, dest: AudioNode, t: number, o: { from: number; t
   osc.start(t);
   osc.stop(t + o.dur + 0.02);
 }
+
+/**
+ * 타자기 글쇠 한 번: 활자가 종이를 때리는 마른 '딸깍'(좁게 거른 잡음) + 몸통 '탁'(낮은 음이 빨리 꺼짐)
+ * + 조금 뒤 글쇠가 돌아오는 작은 딸깍. 칠 때마다 높이를 조금씩 바꿔 기계 소리처럼.
+ */
+export function strike(e: Engine, dest: AudioNode, t: number, o: { body: number; click: number; dur: number; gain: number; release?: boolean }) {
+  const jitter = 0.92 + Math.random() * 0.16;
+  noiseHit(e, dest, t, { type: 'bandpass', freq: o.click * jitter, q: 1.4, gain: o.gain, dur: o.dur });
+  noiseHit(e, dest, t, { type: 'highpass', freq: 6500, gain: o.gain * 0.5, dur: 0.006 });
+  const osc = e.ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(o.body * jitter, t);
+  osc.frequency.exponentialRampToValueAtTime(o.body * 0.55, t + o.dur * 1.5);
+  const g = e.ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(o.gain * 0.9, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur * 1.6);
+  osc.connect(g).connect(dest);
+  osc.start(t);
+  osc.stop(t + o.dur * 1.7);
+  if (o.release !== false) noiseHit(e, dest, t + 0.055 + Math.random() * 0.02, { type: 'bandpass', freq: o.click * 1.6, q: 2, gain: o.gain * 0.22, dur: 0.008 });
+}

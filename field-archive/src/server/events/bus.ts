@@ -18,6 +18,9 @@ export type LiveEvent =
   | { type: 'class-registered'; name: string; callNumber: string; bookId: string }
   /** 14단계: [키 설정] 으로 키가 바뀜 */
   | { type: 'settings-changed'; keys: string[] }
+  /** 15단계: [AirDrop 받기] 켜짐/꺼짐 · 새 파일이 다 받아짐 */
+  | { type: 'airdrop'; on: boolean; dir: string }
+  | { type: 'airdrop-file'; id: string; name: string; kind: 'image' | 'text'; size: number }
   /** 시연 저장본으로 되돌렸다 → 열린 화면은 모두 새로 고친다 */
   | { type: 'demo-reset'; stoppedAnalysis: boolean };
 

@@ -43,6 +43,8 @@ export interface Dossier {
   /** 3줄 초록: 대상·성격 / 물성·변형 / 채집 요소 */
   abstract: string[];
   transcript: string;
+  /** 15단계: 메모·음성에서 말한 주소·장소 — 사진 GPS 가 없을 때 지도 검색어 1순위 (이전 서지엔 없음) */
+  spokenPlace?: string;
   model: string;
   analyzedAt: string;
 }

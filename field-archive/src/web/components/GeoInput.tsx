@@ -70,7 +70,7 @@ export function GeoInput({
         <input
           type="text"
           inputMode="decimal"
-          placeholder="위도, 경도 — 37.570100, 126.999200"
+          placeholder="위도, 경도"
           value={text}
           onChange={(e) => {
             setText(e.target.value);

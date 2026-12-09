@@ -83,6 +83,7 @@ export const DOSSIER_SCHEMA = {
     details: { type: 'array', items: { type: 'string' }, description: '채집 디테일 목록 (짧은 명사구)' },
     abstract: { type: 'array', items: { type: 'string' }, description: '정확히 3줄: 1) 대상·성격 2) 물성·변형 3) 채집 요소' },
     transcript: { type: 'string', description: '음성 원문 받아쓰기 (음성이 없으면 빈 글자)' },
+    spokenPlace: { type: 'string', description: '메모·음성에서 답사자가 말한 주소나 장소 이름을 들은 그대로 (지도 검색어로 쓴다, 없으면 빈 글자)' },
     plates: {
       type: 'array',
       items: {
@@ -92,7 +93,7 @@ export const DOSSIER_SCHEMA = {
       },
     },
   },
-  required: ['className', 'title', 'location', 'structure', 'circulation', 'alteration', 'details', 'abstract', 'transcript', 'plates'],
+  required: ['className', 'title', 'location', 'structure', 'circulation', 'alteration', 'details', 'abstract', 'transcript', 'spokenPlace', 'plates'],
 } as const;
 
 export function buildDossierPrompt(i: DossierPromptInput): { system: string; user: string } {
@@ -104,6 +105,7 @@ export function buildDossierPrompt(i: DossierPromptInput): { system: string; use
     '- className 은 문헌철 전체의 핵심 건축 프로그램(예: 시장, 도서관, 수영장, 공원, 지하철)을 한국어로. 청구기호 540.[프로그램]-YYMM-01 에 쓰인다. 기존 분류와 같은 유형이면 기존 분류명을 그대로 쓴다.',
     '- abstract 는 정확히 3줄: ① 대상·성격 ② 물성·변형 ③ 채집 요소.',
     '- plates: 사진마다 하나. 메모·음성에 나온 디테일(예: "철파이프로 용접한 난간", "1층 셔터 개조")은 사전 단어보다 먼저, 가장 어울리는 사진의 caption·details 에 그대로 쓴다. caption 은 20자 안팎 한 줄, details 는 건축 프로그램 + 재료·구조·공간·변형 흔적을 조합한 구체적 키워드 2~4개.',
+    '- spokenPlace: 메모·음성에 주소(예: 도로명·번지·동 이름)나 장소 이름이 나오면 들은 그대로 한 줄로. 사진 위치 정보에서 가져오지 말 것. 없으면 "".',
     '- JSON 하나만 답한다.',
     ...(i.training ? ['', i.training] : []),
   ].join('\n');
@@ -134,6 +136,8 @@ export interface DossierAnswer {
   details: string[];
   abstract: string[];
   transcript: string;
+  /** 메모·음성에서 말한 주소·장소 (지도 검색어) */
+  spokenPlace: string;
   plates: Array<{ index: number; caption: string; details: string[] }>;
 }
 
@@ -169,6 +173,7 @@ export function parseDossier(text: string, plateCount: number): DossierAnswer {
     details: strs(j.details, 12),
     abstract,
     transcript: str(j.transcript, 4000),
+    spokenPlace: str(j.spokenPlace, 120),
     plates,
   };
 }

@@ -30,7 +30,6 @@ export function Header() {
       >
         ARCHIVIST
       </a>
-      <span className="ws-sub">건축답사 마이크로필름 서고</span>
       <CatalogStrip />
       <SearchBox />
     </header>
@@ -141,7 +140,7 @@ function SearchBox() {
         ref={input}
         className="search-input"
         type="search"
-        placeholder="SEARCH / 청구기호·키워드·지명"
+        placeholder="SEARCH"
         autoComplete="off"
         value={text}
         onChange={(e) => setText(e.target.value)}

@@ -7,7 +7,7 @@ import { KakaoLoadError, type KakaoMaps, type KMap, type KMarker, kakaoLoadState
 import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
 import { boundsOf, needsGeocode, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
 import { useBookFilenames, useBooks } from '../lib/queries';
-import { estimatedPlace, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFromAddress } from '../lib/place-name';
+import { estimatedPlace, looksLikeAddress, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFromAddress, spokenQueries } from '../lib/place-name';
 import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
 import { showError, useUi } from '../lib/store';
@@ -334,7 +334,7 @@ function KakaoBoard({ maps, located, places, selected, onSelect, picking, onPick
         </button>
       </div>
       {picking && <div className="map-hint">지도를 누르면 그 자리가 좌표로 저장됩니다</div>}
-      {located.length === 0 && <div className="map-hint">아직 좌표가 있는 문헌철이 없습니다 — 오른쪽에서 직접 넣거나 [지도에서 찍기]</div>}
+      {located.length === 0 && <div className="map-hint">좌표 없음</div>}
     </div>
   );
 }
@@ -393,7 +393,8 @@ function useReverseGeocode(maps: KakaoMaps | null, books: BookSummary[], places:
     const todo = books.filter((b) => {
       const p = places.get(b.id);
       const fromName = (b.locationAddress as { source?: unknown } | null)?.source === 'kakao-place';
-      return p && !tried.current.has(b.id) && (fromName || needsGeocode(b.locationAddress, p.center));
+      // 이름·녹음으로 찾은 추정 위치(p.source 'name')는 이미 동네 이름이 있다 — 덮어쓰면 추정 표시가 사라진다
+      return p && p.source !== 'name' && !tried.current.has(b.id) && (fromName || needsGeocode(b.locationAddress, p.center));
     });
     if (!todo.length) return;
     running.current = true;
@@ -440,34 +441,47 @@ function usePlaceLookup(
   useEffect(() => {
     if (!maps || running.current) return;
     const todo = books.flatMap((b) => {
-      if (gpsPlaces.has(b.id) || tried.current.has(b.id) || b.photoCount === 0) return [];
-      const queries = placeQueries(b.title, filenames.get(b.id) ?? []);
+      // 녹음·메모에서 말한 주소·장소 (통합 분석이 끝나면 생긴다 → 그때 한 번 더)
+      const spoken = spokenQueries(b.dossier?.spokenPlace);
+      const key = `${b.id}|${spoken.join('/')}`;
+      if (gpsPlaces.has(b.id) || tried.current.has(key) || (b.photoCount === 0 && !spoken.length)) return [];
+      const queries = placeQueries(b.title, filenames.get(b.id) ?? [], b.dossier?.spokenPlace);
       if (!queries.length) {
-        tried.current.add(b.id);
+        tried.current.add(key);
         report(b.id, summarizeLookup([], null));
         return [];
       }
-      if (!needsPlaceLookup(b.locationAddress, queries)) {
+      if (!needsPlaceLookup(b.locationAddress, queries, spoken)) {
         const e = estimatedPlace(b.locationAddress);
         if (e) report(b.id, { status: 'found', message: `"${e.query}" → ${e.place}`, tried: [e.query] });
-        tried.current.add(b.id);
+        tried.current.add(key);
         return [];
       }
-      return [{ b, queries }];
+      return [{ b, queries, spoken, key }];
     });
     if (!todo.length) return;
     running.current = true;
     void (async () => {
-      for (const { b, queries } of todo) {
-        tried.current.add(b.id);
+      for (const { b, queries, spoken, key } of todo) {
+        tried.current.add(key);
         const tries: Array<{ query: string; status: PlaceSearchStatus; count: number }> = [];
         let found: { place: string; query: string; why: 'name' | 'address' } | null = null;
         try {
           for (const q of queries) {
-            const r = await searchPlacesDetailed(maps, q);
-            tries.push({ query: q, status: r.status, count: r.results.length });
-            let pick = pickPlaceWhy(q, r.results);
-            if (!pick && r.status !== 'ERROR') {
+            const voice = spoken.includes(q);
+            let pick: ReturnType<typeof pickPlaceWhy> = null;
+            // 말한 주소("을지로 157")는 주소 검색부터
+            if (voice && looksLikeAddress(q)) {
+              const a = await searchAddress(maps, q);
+              tries.push({ query: q, status: a.status, count: a.results.length });
+              if (a.results.length) pick = { hit: a.results[0]!, why: 'address' };
+            }
+            const r = pick ? null : await searchPlacesDetailed(maps, q);
+            if (r) tries.push({ query: q, status: r.status, count: r.results.length });
+            if (r) pick = pickPlaceWhy(q, r.results);
+            // 말한 장소 이름은 이름이 꼭 맞지 않아도 첫 결과를 받는다 (사람이 직접 말한 곳이므로)
+            if (!pick && voice && r?.results.length) pick = { hit: r.results[0]!, why: 'name' };
+            if (!pick && r && r.status !== 'ERROR') {
               // 장소 이름으로 못 찾으면 주소로 ("성수동", "을지로3가")
               const a = await searchAddress(maps, q);
               if (a.results.length) pick = { hit: a.results[0]!, why: 'address' };
@@ -476,9 +490,9 @@ function usePlaceLookup(
             const hit = pick.hit;
             const region = regionFromAddress(hit.address_name || hit.road_address_name || '') || hit.place_name;
             await api.updateBook(b.id, {
-              locationAddress: { region, lat: Number(hit.y), lng: Number(hit.x), source: 'kakao-place', place: hit.place_name, query: q, at: new Date().toISOString() },
+              locationAddress: { region, lat: Number(hit.y), lng: Number(hit.x), source: 'kakao-place', from: voice ? 'voice' : 'name', place: hit.place_name || hit.address_name, query: q, at: new Date().toISOString() },
             });
-            found = { place: hit.place_name, query: q, why: pick.why };
+            found = { place: hit.place_name || hit.address_name, query: voice ? `녹음 · ${q}` : q, why: pick.why };
             break;
           }
         } catch (err) {

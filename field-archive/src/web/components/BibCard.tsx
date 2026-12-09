@@ -45,7 +45,7 @@ export function BibCard({ book }: { book: Book }) {
       await saveMemo();
       useCatalog.getState().setRunning(book.id, true);
       await api.startDossier(book.id);
-      useUi.getState().toast('통합 분석 시작 — 도판·메모·음성을 한 번에 보냅니다');
+      useUi.getState().toast('통합 분석 시작');
     } catch (err) {
       useCatalog.getState().setRunning(book.id, false);
       showError(err);
@@ -57,7 +57,7 @@ export function BibCard({ book }: { book: Book }) {
     try {
       await api.uploadRecording(book.id, r.blob, r.mime);
       refresh();
-      useUi.getState().toast(`녹음 ${Math.round(r.seconds)}초 접수 (${r.mime}) — [통합 분석] 을 누르면 사진과 함께 AI 에게 보냅니다`);
+      useUi.getState().toast(`녹음 ${Math.round(r.seconds)}초 접수`);
     } catch (err) {
       showError(err);
     } finally {
@@ -134,7 +134,7 @@ export function BibCard({ book }: { book: Book }) {
             value={memo}
             rows={3}
             autoFocus={editMemo}
-            placeholder="현장에서 적은 메모 (디테일 이름을 적어 두면 도판 캡션에 자동으로 맞춰 붙습니다)"
+            placeholder="메모"
             onChange={(e) => setMemo(e.target.value)}
             onBlur={() => {
               setEditMemo(false);

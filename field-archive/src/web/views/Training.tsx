@@ -100,7 +100,7 @@ export function TrainingView() {
           <h2>
             금지어 <small>{data.banned.length}</small>
           </h2>
-          <p className="fine">AI 가 써도 키워드에서 빠집니다 (띄어쓰기 무시, 정확히 같은 말만).</p>
+          <p className="fine">키워드에서 뺄 말</p>
           <div className="chips">
             {data.banned.map((w) => (
               <span key={w} className="chip banned">
@@ -120,7 +120,7 @@ export function TrainingView() {
           <h2>
             퓨샷 예시 <small>{data.fewshot.length}</small>
           </h2>
-          <p className="fine">열람 화면의 도판 카드에서 캡션·디테일을 고친 뒤 [□ 퓨샷 예시로 고정] 을 누르면 여기 쌓입니다. 최근 4장까지 사진 + 고친 글이 모든 Gemini 요청에 본보기로 함께 갑니다.</p>
+          <p className="fine">최근 4장 · 모든 요청에 본보기로</p>
           <ol className="fewshot-list">
             {data.fewshot.map((f) => (
               <li key={f.photoId}>
@@ -140,7 +140,7 @@ export function TrainingView() {
                 </button>
               </li>
             ))}
-            {data.fewshot.length === 0 && <li className="muted">아직 고정한 예시가 없습니다.</li>}
+            {data.fewshot.length === 0 && <li className="muted">없음</li>}
           </ol>
         </section>
       </div>
@@ -177,7 +177,7 @@ function RulesEditor({ rules, busy, onSave }: { rules: string[]; busy: boolean; 
       <h2>
         규칙 <small>{rules.length}</small>
       </h2>
-      <p className="fine">한 줄에 규칙 하나. 프롬프트 맨 끝에 그대로 붙습니다.</p>
+      <p className="fine">한 줄 = 규칙 하나</p>
       <textarea className="rules" rows={Math.max(5, rules.length + 2)} value={text} onChange={(e) => setText(e.target.value)} />
       <button type="button" className="text-btn solid" disabled={busy || !changed} onClick={() => void onSave(text.split('\n').map((l) => l.trim()).filter(Boolean))}>
         규칙 저장

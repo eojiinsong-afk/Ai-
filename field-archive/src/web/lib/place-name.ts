@@ -22,6 +22,8 @@ const clean = (s: string) =>
 
 /** 레코드 이름에서 찾아 볼 말들: 원래 이름 → 뒤에 붙은 기록용 말을 뗀 이름 (중복 없이) */
 export function titleQueries(title: string): string[] {
+  // 접수할 때 저절로 붙는 이름 ("접수 2026.12.09 14:05", "AirDrop 접수 …") — 장소가 아니다
+  if (/^(AirDrop\s*)?접수(\s+\d{4}[.\-]\d{1,2}[.\-]\d{1,2}.*)?$/i.test(title.trim())) return [];
   let t = clean(title.replace(DATE_PREFIX, ''));
   if (!t || NOT_A_PLACE.test(t)) return [];
   const out = [t];
@@ -54,9 +56,35 @@ export function filenameQueries(filenames: readonly string[], max = 2): string[]
     .map(([w]) => w);
 }
 
-/** 찾아 볼 말 전체 (레코드 이름 먼저, 그다음 파일 이름) */
-export function placeQueries(title: string, filenames: readonly string[] = []): string[] {
-  return [...new Set([...titleQueries(title), ...filenameQueries(filenames)])];
+/** 위치를 말할 때 뒤에 붙는 말 ("세운상가 앞", "을지로 157 근처에서") */
+const SPOKEN_TAIL = /\s*(근처|부근|일대|쪽|앞|뒤|옆|건너편|맞은편|사거리|에서|에\s*있는|이에요|입니다|예요|이고|이요)+$/;
+
+/**
+ * 15단계: 녹음·메모에서 말한 주소·장소 (통합 분석의 spokenPlace) → 찾아 볼 말.
+ * 원문 → 뒤에 붙은 말을 뗀 것 → 쉼표·가운뎃점으로 나눈 조각 (중복 없이, 최대 4개)
+ */
+export function spokenQueries(spoken: string | null | undefined): string[] {
+  const t = clean(String(spoken ?? '').replace(/["'“”‘’]/g, ' '));
+  if (!t || NOT_A_PLACE.test(t)) return [];
+  const out: string[] = [];
+  const push = (x: string) => {
+    const y = x.replace(SPOKEN_TAIL, '').trim();
+    if ([...y.replace(/\s/g, '')].length >= 2 && !NOT_A_PLACE.test(y)) out.push(y);
+  };
+  push(t);
+  const parts = t.split(/\s*[,·;/]\s*/).filter(Boolean);
+  if (parts.length > 1) parts.forEach(push);
+  return [...new Set(out)].slice(0, 4);
+}
+
+/** 주소처럼 보이는 말 — 장소 검색보다 주소 검색을 먼저 한다 ("을지로 157", "성수동2가 300-1", "중구 을지로3가") */
+export function looksLikeAddress(q: string): boolean {
+  return /[가-힣](로|길)\s*\d/.test(q) || /[가-힣\d](동|가|리|읍|면)\s*\d+(-\d+)?(번지)?$/.test(q) || /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)\S*\s+\S+(구|시|군)(\s|$)/.test(q);
+}
+
+/** 찾아 볼 말 전체 (말한 주소·장소 먼저 → 레코드 이름 → 파일 이름) */
+export function placeQueries(title: string, filenames: readonly string[] = [], spoken?: string | null): string[] {
+  return [...new Set([...spokenQueries(spoken), ...titleQueries(title), ...filenameQueries(filenames)])];
 }
 
 export interface PlaceResult {
@@ -105,12 +133,15 @@ export function regionFromAddress(address: string): string {
 }
 
 /** 이 레코드를 이름으로 (다시) 찾아야 하는지: 이름 검색으로 찾은 적이 없거나, 이름이 바뀌어 찾았던 말이 지금 후보에 없을 때 */
-export function needsPlaceLookup(addr: unknown, queries: readonly string[]): boolean {
+export function needsPlaceLookup(addr: unknown, queries: readonly string[], preferred: readonly string[] = []): boolean {
   if (!queries.length) return false;
   const a = addr as { source?: unknown; query?: unknown; lat?: unknown; lng?: unknown } | null | undefined;
   if (!a || a.source !== 'kakao-place') return true;
   if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) return true;
-  return typeof a.query !== 'string' || !queries.includes(a.query);
+  if (typeof a.query !== 'string') return true;
+  // 녹음에서 말한 장소가 새로 생겼으면 이름으로 찾은 추정 위치보다 먼저 다시 찾아 본다
+  if (preferred.length && !preferred.includes(a.query)) return true;
+  return !queries.includes(a.query);
 }
 
 /** 저장된 이름 검색 위치 (사진 GPS 가 없을 때만 지도에 쓴다) */

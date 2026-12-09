@@ -10,6 +10,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { PROJECT_ROOT } from './config';
 import { BookNotFoundError } from './db/repo/books';
 import { DuplicatePhotoError, PhotoNotFoundError } from './db/repo/photos';
+import { airdropRoutes } from './routes/airdrop';
 import { archiveRoutes } from './routes/archive';
 import { bookRoutes } from './routes/books';
 import { type DemoTimeouts, demoRoutes } from './routes/demo';
@@ -33,6 +34,8 @@ export interface BuildOptions {
   reveal?: Revealer;
   /** 시연 되돌리기 기다림 시간 (시험용) */
   demo?: DemoTimeouts;
+  /** AirDrop 폴더 훑는 간격 (시험에서는 0 = 직접 훑기) */
+  airdropPollMs?: number;
   /** [키 설정] 이 키를 적는 .env 가 있는 폴더 (기본: field-archive, 시험에서는 임시 폴더) */
   envRoot?: string;
 }
@@ -67,6 +70,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   exportRoutes(app, ctx, opts.reveal);
   archiveRoutes(app, ctx);
   trainingRoutes(app, ctx);
+  airdropRoutes(app, ctx, { pollMs: opts.airdropPollMs });
 
   // 저장된 사진·썸네일 (data 폴더 밖은 열 수 없음)
   for (const sub of ['images', 'thumbs', 'audio'] as const) {

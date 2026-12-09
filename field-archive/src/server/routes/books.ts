@@ -142,6 +142,8 @@ export interface LocationAddress {
   /** kakao-place: 찾은 장소 이름과 찾을 때 쓴 말 */
   place?: string;
   query?: string;
+  /** 15단계: kakao-place 를 찾은 말이 녹음·메모에서 말한 곳(voice)인지 레코드·파일 이름(name)인지 */
+  from?: 'voice' | 'name';
   at: string;
 }
 const shortText = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -153,6 +155,7 @@ export function cleanAddress(v: unknown): LocationAddress | null {
   const source = a.source === 'kakao-place' ? 'kakao-place' : 'kakao';
   const place = source === 'kakao-place' ? shortText(a.place, 80) : undefined;
   const query = source === 'kakao-place' ? shortText(a.query, 80) : undefined;
+  const from = source === 'kakao-place' && (a.from === 'voice' || a.from === 'name') ? a.from : undefined;
   return {
     region: a.region!.trim(),
     lat: a.lat!,
@@ -160,6 +163,7 @@ export function cleanAddress(v: unknown): LocationAddress | null {
     source,
     ...(place ? { place } : {}),
     ...(query ? { query } : {}),
+    ...(from ? { from } : {}),
     at: typeof a.at === 'string' ? a.at : new Date().toISOString(),
   };
 }

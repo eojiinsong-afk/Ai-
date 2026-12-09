@@ -59,7 +59,7 @@ export function App() {
       const n = useIntake.getState().add(groups.flatMap((g) => g.files));
       const side = groups.flatMap((g) => g.side ?? []);
       if (side.length) await appendMemoFiles(side);
-      if (!n && !side.length) useUi.getState().toast('사진 파일이 없습니다 (jpg · heic · png …)', 'error');
+      if (!n && !side.length) useUi.getState().toast('사진 없음', 'error');
     } catch (err) {
       showError(err);
     }

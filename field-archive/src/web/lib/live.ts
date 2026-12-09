@@ -12,6 +12,7 @@ import { useScan } from './scan-store';
 import { useTray } from './tray-store';
 import { useCatalog } from './catalog-store';
 import { play } from './sound';
+import { type DropNotice, fetchDrop, placeDrop } from './airdrop';
 
 /** 캐시에 든 사진 하나를 바꿔 끼운다 */
 export function putPhoto(qc: QueryClient, photo: Photo) {
@@ -45,6 +46,17 @@ const refreshLists = (qc: QueryClient) => {
   void qc.invalidateQueries({ queryKey: ['state'] });
 };
 
+/** 15단계: AirDrop 으로 받은 파일을 3열 접수 칸에 */
+async function receiveDrop(d: DropNotice): Promise<void> {
+  try {
+    await placeDrop(await fetchDrop(d), d.kind);
+    play('key');
+    useUi.getState().toast(`AirDrop · ${d.name}`);
+  } catch (err) {
+    useUi.getState().toast(`AirDrop · ${d.name} — ${(err as Error).message}`, 'error');
+  }
+}
+
 export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
   const ui = useUi.getState();
   switch (e.type) {
@@ -74,7 +86,13 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       void qc.invalidateQueries({ queryKey: ['config'] });
       void qc.invalidateQueries({ queryKey: ['state'] });
       void qc.invalidateQueries({ queryKey: ['keys'] });
-      if (e.keys.includes('VITE_KAKAO_JS_KEY') && !useKeys.getState().open) ui.toast('카카오 지도 키가 바뀌었습니다 — 새로 고치면(⌘R) 지도에 반영됩니다');
+      if (e.keys.includes('VITE_KAKAO_JS_KEY') && !useKeys.getState().open) ui.toast('카카오 키 변경 — ⌘R');
+      return;
+    case 'airdrop':
+      qc.setQueryData(['airdrop'], { on: e.on, dir: e.dir });
+      return;
+    case 'airdrop-file':
+      void receiveDrop(e);
       return;
     case 'training-changed':
       void qc.invalidateQueries({ queryKey: ['training'] });
@@ -92,7 +110,7 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
       void qc.invalidateQueries({ queryKey: ['book', e.bookId] });
       void qc.invalidateQueries({ queryKey: ['catalog'] });
       void qc.invalidateQueries({ queryKey: ['photo'] }); // 도판 카드의 서지(채집 디테일 제안)
-      if (e.status === 'done') ui.toast(`통합 분석 완료 — ${e.callNumber ?? ''} 서지 카드가 채워졌습니다`);
+      if (e.status === 'done') ui.toast(`통합 분석 완료 · ${e.callNumber ?? ''}`);
       else ui.toast(`통합 분석 실패 — ${e.error ?? ''}`, 'error');
       return;
     case 'class-registered':
@@ -126,7 +144,7 @@ export function handleLive(qc: QueryClient, e: LiveEvent | { type: 'hello' }) {
         void qc.invalidateQueries({ queryKey: ['state'] });
         void qc.invalidateQueries({ queryKey: ['book'] });
       } else if (q.type === 'resumed') {
-        ui.toast('AI 가 다시 연결되어 이어서 분석합니다');
+        ui.toast('AI 재연결 · 분석 이어감');
         void qc.invalidateQueries({ queryKey: ['state'] });
       } else if (q.type === 'idle' || q.type === 'stopped') {
         ui.setAnalyzing(null);

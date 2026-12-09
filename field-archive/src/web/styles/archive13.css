@@ -33,7 +33,7 @@ body { font-family: var(--sans); }
 /* 타자기체를 쓰는 곳 */
 .typed, .col-no, .col-meta, .col-tool, .folder-tab, .fh-stamp, .of-stamps, .postit-call, .postit-pl, .postit-count, .postit-file,
 .frame-no, .geo-now, .geo-src, .bib-call, .bib-class, .engine-badge, .sb-counts, .sb-btn, .catalog-chip, .catalog-key, .rec-time,
-.meta-key, .meta-value, .tag-heading, .rail-tab, .of-kicker, .excerpt-label, .analysis-status .line, .audio-controls button,
+.meta-key, .meta-value, .tag-heading, .rail-tab, .of-kicker, .analysis-status .line, .audio-controls button,
 .dossier-foot, .geo-row input, .frame-cover, .clip-tag .tag-sub, .demo-reset {
   font-family: var(--type) !important;
 }
@@ -46,7 +46,6 @@ body { font-family: var(--sans); }
   border-bottom: 1px solid var(--line); background: var(--canvas);
 }
 .ws-brand { color: var(--ink); text-decoration: none; font: 500 17px/1 var(--sans); letter-spacing: .28em; white-space: nowrap; }
-.ws-sub { color: var(--sub); font: 400 11px/1 var(--sans); white-space: nowrap; }
 .ws-head .catalog-strip { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }
 .ws-head .catalog-strip::-webkit-scrollbar { display: none; }
 .ws-head .catalog-key { padding-right: 10px; color: var(--sub); font-size: 10px !important; letter-spacing: .14em; }
@@ -181,9 +180,8 @@ body { font-family: var(--sans); }
 .of-abstract { margin: 14px 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); }
 .of-kicker { display: block; margin-bottom: 6px; color: var(--sub); font-size: 10.5px; letter-spacing: .08em; }
 .of-abstract ol { margin: 0; padding-left: 20px; font: 400 13.5px/1.95 var(--sans); }
-.of-excerpt { position: relative; margin: 16px 22px 0 40px; padding: 26px 14px 12px; background: #F4D3D8; border: 1px solid var(--line); transform: rotate(-.4deg); }
-.excerpt-label { position: absolute; top: 7px; left: 14px; font-size: 10.5px; letter-spacing: .12em; }
-.of-excerpt .bib-card { background: #FFFFFF; border: 1px solid var(--line) !important; transform: rotate(.4deg); }
+.of-bib { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); }
+.of-bib .bib-card { background: transparent; border: 0 !important; transform: none; box-shadow: none; padding-left: 0; padding-right: 0; }
 .of-plate { margin: 16px 14px 0 30px; border: 1px solid var(--line); background: #FFFFFF; }
 .of-plate .dossier { position: static; height: auto; max-height: none; overflow: visible; border: 0; }
 .of-tools { margin: 16px 14px 18px 30px; border: 1px solid var(--line-soft); background: var(--canvas); }
@@ -263,7 +261,6 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 @media (max-width: 1100px) {
   .ws-frame { display: block; height: auto; }
   .ws-head { position: sticky; top: 0; z-index: 60; flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 12px; }
-  .ws-sub { display: none; }
   .ws-head .search-wrap { flex: 1 1 100%; }
   .ws-grid { display: block; }
   .ws-col { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
@@ -280,7 +277,6 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
   .folder-body { grid-template-columns: 96px minmax(0, 1fr); }
   .folder-cover, .folder-abs { height: 96px; }
   .of-sheet, .of-plate, .of-tools { margin-left: 14px; margin-right: 8px; }
-  .of-excerpt { margin-left: 18px; margin-right: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .folder, .rail-tab { transition: none; }
@@ -328,3 +324,19 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 .keys-hint { flex: 1; color: #777; font-size: 11px; }
 .keys-save { height: 32px; padding: 0 22px; font-size: 12px; background: var(--ink); color: var(--canvas); }
 .keys-save:disabled { opacity: .35; cursor: default; }
+
+/* ── 15단계: 녹음 = 빨간 원 ── */
+.rec-glyph.dot { width: 12px; height: 12px; border-radius: 50%; background: #E0301E; box-shadow: 0 0 0 2px rgba(224, 48, 30, .15); }
+.rec-glyph.stop { width: 10px; height: 10px; background: #E0301E; }
+.rec-btn:hover .rec-glyph.dot { background: #FF3B26; }
+.rec-btn:disabled .rec-glyph.dot { background: #999; box-shadow: none; }
+.rec-live { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #E0301E; vertical-align: 1px; animation: rec-blink 1s steps(2, start) infinite; }
+@keyframes rec-blink { to { visibility: hidden; } }
+
+/* ── 15단계: AirDrop 받기 스위치 (3열) ── */
+.airdrop-btn { display: inline-flex; align-items: center; gap: 6px; }
+.airdrop-dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; background: transparent; }
+.airdrop-btn.on { border-color: #1E6FE0; color: #1E6FE0; }
+.airdrop-btn.on .airdrop-dot { border-color: #1E6FE0; background: #1E6FE0; animation: rec-blink 1.4s steps(2, start) infinite; }
+/* 모서리를 모두 각지게 하는 전역 규칙(mono.css) 밖 — 녹음·받기 표시는 둥근 점이어야 알아본다 */
+.rec-glyph.dot, .rec-live, .airdrop-dot { border-radius: 50% !important; }

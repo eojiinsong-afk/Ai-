@@ -1,10 +1,11 @@
 /**
- * 배경음 — 소리 파일 없이 브라우저 신디사이저로 그때그때 만드는 미니멀 테크노 / 딥 앰비언트 고리(122 BPM).
- *  킥(네 박) · 엇박 하이햇 · 작은 16분 틱 · 서브 베이스 · 딥 단조 화음 찌르기(+ 딜레이 꼬리) · 낮게 깔린 바람 소리(드론)
+ * 배경음 — 소리 파일 없이 브라우저 신디사이저로 그때그때 만드는 시티팝 / 펑크 고리 (108 BPM, 새로 만든 곡).
+ *  킥 · 백비트 스네어 · 16분 하이햇(정박 세게) · 옥타브를 뛰는 펑크 베이스 · 기타 커팅 · 전자 피아노(FM) 컴핑 · 따뜻한 스트링 패드
+ *  화음 진행 IVmaj7 → iii7 → ii9 → V13 (한 마디씩)
  * '조금 앞서 예약하기'(lookahead) 방식이라 화면이 바빠도 박자가 밀리지 않는다.
  */
 import { type Engine, kick, noiseHit, ready } from './audio-engine';
-import { bassRoot, clapAt, secondsPerStep, STEPS, voicesAt } from './sound-core';
+import { bassNoteAt, chordAt, hatAccent, secondsPerStep, STEPS, voicesAt } from './sound-core';
 
 const AHEAD = 0.14; // 이만큼 앞까지 미리 예약 (초)
 const TICK_MS = 25;
@@ -13,101 +14,162 @@ let timer: number | null = null;
 let nextTime = 0;
 let step = 0;
 let bar = 0;
-let fx: { delayIn: GainNode; filter: BiquadFilterNode; drone: Array<AudioScheduledSourceNode> } | null = null;
+let fx: { keys: GainNode; pad: BiquadFilterNode } | null = null;
+
+const semi = (hz: number, s: number) => hz * 2 ** (s / 12);
 
 function buildFx(e: Engine) {
   const { ctx } = e;
-  // 딜레이(3/16) + 되먹임 → 화음 꼬리가 길게 메아리친다
+  // 피아노·기타 뒤에 점8분 딜레이 (부드러운 공간감)
   const delay = ctx.createDelay(2);
   delay.delayTime.value = secondsPerStep() * 3;
   const fb = ctx.createGain();
-  fb.gain.value = 0.48;
+  fb.gain.value = 0.3;
   const damp = ctx.createBiquadFilter();
   damp.type = 'lowpass';
-  damp.frequency.value = 1800;
-  const delayIn = ctx.createGain();
-  delayIn.connect(delay);
+  damp.frequency.value = 2400;
   delay.connect(damp).connect(fb).connect(delay);
   const wet = ctx.createGain();
-  wet.gain.value = 0.55;
+  wet.gain.value = 0.32;
   damp.connect(wet).connect(e.bgm);
-  // 화음이 지나가는 필터 — 느린 LFO 로 열렸다 닫혔다
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.Q.value = 6;
-  filter.frequency.value = 900;
-  const lfo = ctx.createOscillator();
-  lfo.frequency.value = 0.06;
-  const lfoAmt = ctx.createGain();
-  lfoAmt.gain.value = 650;
-  lfo.connect(lfoAmt).connect(filter.frequency);
-  lfo.start();
-  filter.connect(e.bgm);
-  filter.connect(delayIn);
-  // 낮은 드론: 잡음을 좁게 걸러 바람처럼 + 아주 낮은 사인 두 개
-  const drone: AudioScheduledSourceNode[] = [lfo];
-  const n = ctx.createBufferSource();
-  n.buffer = e.noise;
-  n.loop = true;
-  const bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.frequency.value = 420;
-  bp.Q.value = 3;
-  const ng = ctx.createGain();
-  ng.gain.value = 0.035;
-  n.connect(bp).connect(ng).connect(e.bgm);
-  n.start();
-  drone.push(n);
-  for (const f of [55, 82.4]) {
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.value = f;
-    const g = ctx.createGain();
-    g.gain.value = 0.045;
-    o.connect(g).connect(e.bgm);
-    o.start();
-    drone.push(o);
-  }
-  return { delayIn, filter, drone };
+  const keys = ctx.createGain();
+  keys.gain.value = 1;
+  keys.connect(e.bgm);
+  keys.connect(delay);
+  // 패드는 따뜻하게 (높은 쪽을 깎는다)
+  const pad = ctx.createBiquadFilter();
+  pad.type = 'lowpass';
+  pad.frequency.value = 1100;
+  pad.Q.value = 0.7;
+  pad.connect(e.bgm);
+  return { keys, pad };
+}
+
+/** 전자 피아노: 사인파를 사인파로 살짝 흔드는 FM — 치는 순간 반짝이고 금방 둥글어진다 */
+function ep(e: Engine, dest: AudioNode, t: number, hz: number, dur: number, gain: number) {
+  const { ctx } = e;
+  const car = ctx.createOscillator();
+  car.frequency.value = hz;
+  const mod = ctx.createOscillator();
+  mod.frequency.value = hz;
+  const idx = ctx.createGain();
+  idx.gain.setValueAtTime(hz * 1.6, t);
+  idx.gain.exponentialRampToValueAtTime(hz * 0.08, t + 0.25);
+  mod.connect(idx).connect(car.frequency);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  car.connect(g).connect(dest);
+  car.start(t);
+  mod.start(t);
+  car.stop(t + dur + 0.02);
+  mod.stop(t + dur + 0.02);
+}
+
+/** 한 칸 예약 (미리 듣기 파일 만들 때도 쓴다) */
+export function scheduleStep(e: Engine, t: number, atStep: number, atBar: number) {
+  fx ??= buildFx(e);
+  step = atStep;
+  bar = atBar;
+  schedule(e, t);
 }
 
 function schedule(e: Engine, t: number) {
   const { ctx } = e;
   const sp = secondsPerStep();
-  for (const v of voicesAt(step, bar)) {
-    if (v === 'kick') kick(e, e.bgm, t, { from: 140, to: 44, gain: 0.62, dur: 0.38 });
-    else if (v === 'hat') noiseHit(e, e.bgm, t, { type: 'highpass', freq: 7200, gain: 0.16, dur: 0.05 });
-    else if (v === 'tick') noiseHit(e, e.bgm, t, { type: 'bandpass', freq: 9500, q: 4, gain: 0.05, dur: 0.018 });
-    else if (v === 'bass') {
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.value = bassRoot(bar);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.32, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + sp * 1.6);
-      o.connect(g).connect(e.bgm);
-      o.start(t);
-      o.stop(t + sp * 1.7);
-    } else if (v === 'chord' && fx) {
-      // 딥 테크노 단조 7화음 (근음은 베이스를 따라간다)
-      const root = bassRoot(bar) * 4;
-      for (const r of [1, 1.189, 1.498, 1.782]) {
+  const chord = chordAt(bar);
+
+  // 마디 첫 칸: 스트링 패드가 한 마디 내내 깔린다
+  if (step === 0 && fx) {
+    const len = sp * STEPS;
+    for (const tone of chord.tones) {
+      for (const det of [-6, 6]) {
         const o = ctx.createOscillator();
         o.type = 'sawtooth';
-        o.frequency.value = root * r;
-        o.detune.value = (Math.random() - 0.5) * 12;
+        o.frequency.value = semi(chord.root * 4, tone > 12 ? tone - 12 : tone);
+        o.detune.value = det;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.05, t + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + sp * 2.2);
-        o.connect(g).connect(fx.filter);
+        g.gain.exponentialRampToValueAtTime(0.012, t + 0.35);
+        g.gain.setValueAtTime(0.012, t + len - 0.25);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.1);
+        o.connect(g).connect(fx.pad);
         o.start(t);
-        o.stop(t + sp * 2.4);
+        o.stop(t + len + 0.15);
       }
     }
   }
-  if (clapAt(step, bar)) noiseHit(e, e.bgm, t, { type: 'bandpass', freq: 1600, q: 1.2, gain: 0.22, dur: 0.12 });
+
+  for (const v of voicesAt(step, bar)) {
+    if (v === 'kick') kick(e, e.bgm, t, { from: 115, to: 48, gain: 0.5, dur: 0.3 });
+    else if (v === 'snare') {
+      noiseHit(e, e.bgm, t, { type: 'bandpass', freq: 1900, q: 0.8, gain: 0.26, dur: 0.15 });
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(200, t);
+      o.frequency.exponentialRampToValueAtTime(150, t + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      o.connect(g).connect(e.bgm);
+      o.start(t);
+      o.stop(t + 0.1);
+    } else if (v === 'hat') noiseHit(e, e.bgm, t, { type: 'highpass', freq: 8200, gain: 0.075 * hatAccent(step), dur: 0.028 });
+    else if (v === 'openHat') noiseHit(e, e.bgm, t, { type: 'highpass', freq: 7600, gain: 0.07, dur: 0.2 });
+    else if (v === 'guitar' && fx) {
+      // 뮤트 커팅: 높은 화음을 아주 짧게 + 줄 긁는 잡음
+      for (const tone of chord.tones.slice(1, 4)) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = semi(chord.root * 8, tone % 12);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1700;
+        bp.Q.value = 1.6;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.03, t + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        o.connect(bp).connect(g).connect(fx.keys);
+        o.start(t);
+        o.stop(t + 0.07);
+      }
+      noiseHit(e, e.bgm, t, { type: 'bandpass', freq: 2400, q: 2.5, gain: 0.03, dur: 0.02 });
+    } else if (v === 'keys' && fx) {
+      for (const tone of chord.tones) ep(e, fx.keys, t, semi(chord.root * 4, tone), sp * 3.2, 0.045);
+    }
+  }
+
+  // 펑크 베이스: 톱니파를 필터로 '뚝' 닫아 튕기는 소리 + 밑에 사인
+  const hz = bassNoteAt(step, bar);
+  if (hz && !(bar % 8 === 7 && step >= 12)) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = hz;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 5;
+    lp.frequency.setValueAtTime(1600, t);
+    lp.frequency.exponentialRampToValueAtTime(260, t + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + sp * 1.5);
+    o.connect(lp).connect(g).connect(e.bgm);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.value = hz;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(0.2, t + 0.006);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + sp * 1.6);
+    sub.connect(sg).connect(e.bgm);
+    for (const n of [o, sub]) {
+      n.start(t);
+      n.stop(t + sp * 1.7);
+    }
+  }
 }
 
 function loop() {
@@ -124,7 +186,7 @@ function loop() {
 export const bgmPlaying = () => timer !== null;
 
 /** 틀기 (이미 틀고 있으면 그대로). 소리 장치가 아직 잠겨 있으면 false */
-export function startBgm(volume = 0.5): boolean {
+export function startBgm(volume = 0.55): boolean {
   const e = ready();
   if (!e) return false;
   if (timer !== null) return true;
@@ -151,5 +213,4 @@ export function stopBgm() {
   e.bgm.gain.cancelScheduledValues(t);
   e.bgm.gain.setValueAtTime(e.bgm.gain.value, t);
   e.bgm.gain.linearRampToValueAtTime(0, t + 0.8);
-  // 드론은 끊지 않고 소리만 0 (다시 켤 때 이어서)
 }

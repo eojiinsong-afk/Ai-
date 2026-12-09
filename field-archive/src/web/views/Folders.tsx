@@ -109,7 +109,7 @@ function FolderStack({ books, plates, empty, filtered }: { books: BookSummary[];
       ))}
       {empty && (
         <div className="mono-empty">
-          {filtered ? '조건에 맞는 서류철이 없습니다.' : '아직 서류철이 없습니다 — 오른쪽 [추가] 에서 사진 · 녹음 · 메모를 넣어 주세요.'}
+          {filtered ? '결과 없음' : '서류철 없음'}
         </div>
       )}
     </div>
@@ -178,7 +178,7 @@ function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: Bo
               </p>
             ))
           ) : (
-            <p className="muted">3줄 초록 — 통합 분석 전</p>
+            <p className="muted">통합 분석 전</p>
           )}
         </div>
         <button
@@ -313,18 +313,19 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
               ))}
             </ol>
           ) : (
-            <p className="muted">통합 분석 전 — 아래 서지 카드의 [통합 분석]</p>
+            <p className="muted">통합 분석 전</p>
           )}
         </section>
         <FilmStrip photos={photos} activeId={shown?.id ?? null} coverId={coverId} onPick={(pid) => useUi.getState().openPhoto(pid)} onCover={(pid) => void setCover(pid)} uploads={uploads} />
+        {book && (
+          <section className="of-bib" aria-label="서지">
+            <BibCard book={book} />
+          </section>
+        )}
       </div>
 
       {book && bookQ.data && (
         <>
-          <div className="of-excerpt">
-            <span className="excerpt-label">EXCERPT A / 서지</span>
-            <BibCard book={book} />
-          </div>
           <div className="of-plate">
             <Dossier photoId={shown?.id ?? null} index={idx + 1} recordNo={book.callNumber} hideVisual />
           </div>
