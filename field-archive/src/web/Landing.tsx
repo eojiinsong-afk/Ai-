@@ -2,7 +2,7 @@
  * 18단계 랜딩 `/` — #FAFAF8 한 화면에 서류철 하나. 위아래 막대도, 바깥 글자도, 버튼도 없다.
  * 뒷판(색인 탭) · 비어져 나온 종이 · 앞판(바인더 구멍 · ARCHIVIST) 세 겹에, 뒤에는 면필름이 끼어 있다.
  * 마우스를 올리면 앞판이 살짝 들리고 종이·필름이 빠져나온다 — 늘 이동과 기울임만 써서 모양이 찌그러지지 않는다.
- * 서류철을 누르면 열리면서 곧장 /archive (서고)로 간다. 사진을 놓으면 그 사진을 [추가] 열에 담은 채로 들어간다.
+ * 서류철을 누르면 앞판에 [ARCHIVED] 도장이 쾅 찍히고 곧장 /archive (서고)로 간다. 사진을 놓으면 그 사진을 [추가] 열에 담은 채로 들어간다.
  */
 import { useEffect, useRef, useState } from 'react';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -25,14 +25,15 @@ const LETTERS = [
 ] as const;
 
 const FRAMES = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
-const OPEN_MS = 320;
+const OPEN_MS = 760;
+const STAMP_DATE = new Date().toISOString().slice(0, 10).replaceAll('-', '.');
 
 export function Landing() {
   const [opening, setOpening] = useState(false);
   const [over, setOver] = useState(false);
   const timer = useRef(0);
 
-  /** 열리는 모션(320ms)을 보여 준 뒤 서고로 */
+  /** 도장이 찍히는 모션을 보여 준 뒤 서고로 */
   const enter = () => {
     if (timer.current) return;
     setOpening(true);
@@ -112,6 +113,13 @@ export function Landing() {
             }
           }}
         >
+          <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+            <filter id="lpInk" x="-5%" y="-5%" width="110%" height="110%">
+              <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7" result="n" />
+              <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.9" result="m" />
+              <feComposite in="SourceGraphic" in2="m" operator="in" />
+            </filter>
+          </svg>
           {/* 뒷판 + 계단식 색인 탭 (비어 있음). 가로세로 비율이 몸통과 같아 늘어나도 선 굵기·모서리가 그대로 */}
           <svg className="lp-back" viewBox="0 -60 1000 860" preserveAspectRatio="none" aria-hidden="true">
             <defs>
@@ -123,7 +131,6 @@ export function Landing() {
             <path d="M0 0H70V-28H150V-60H390V0H1000V800H0Z" fill="url(#lpBack)" stroke="#A3A39E" strokeWidth="1.2" vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
             <path d="M150 -58H388M72 -26H148" stroke="#FFFFFF" strokeOpacity=".5" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           </svg>
-          <span className="lp-stamp">→ ARCHIVE</span>
           {/* 비어져 나온 종이 */}
           <i className="lp-paper p1" aria-hidden="true" />
           <i className="lp-paper p2" aria-hidden="true" />
@@ -147,6 +154,10 @@ export function Landing() {
                 </span>
               ))}
             </h1>
+            <div className="lp-seal" aria-hidden="true">
+              <b>ARCHIVED</b>
+              <i>{STAMP_DATE}</i>
+            </div>
           </div>
         </div>
       </div>

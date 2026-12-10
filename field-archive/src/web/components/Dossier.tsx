@@ -216,8 +216,6 @@ function DossierBody({ data, index, recordNo, hideVisual }: { data: PhotoDetail;
         </div>
       )}
 
-      <TiltControl photo={photo} />
-
       {fail && (
         <div className="dossier-alert">
           <b>ANALYSIS FAILED / {fail.label}</b>
@@ -593,57 +591,6 @@ function PlateSection({ photo, book, index, onChange }: { photo: Photo; book: Ph
           }}
         />
       </div>
-    </div>
-  );
-}
-
-/** 18단계 [각도 미세조정 / 원본 복원] — 자동으로 바로 세운 사진을 눈으로 보며 ±8° 안에서 고치거나 돌리기 전으로 */
-function TiltControl({ photo }: { photo: Photo }) {
-  const qc = useQueryClient();
-  const [val, setVal] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const shown = val ?? photo.straightenDeg;
-  const send = async (body: { deg?: number; auto?: boolean; restore?: boolean }) => {
-    setBusy(true);
-    try {
-      const r = await api.straighten(photo.id, body);
-      putPhoto(qc, r.photo);
-    } catch (err) {
-      showError(err);
-    } finally {
-      setVal(null);
-      setBusy(false);
-    }
-  };
-  const fmt = (d: number) => `${d > 0 ? '+' : ''}${d.toFixed(1)}°`;
-  return (
-    <div className="tilt-ctl" aria-label="각도 미세조정">
-      <span className="tilt-label">각도 미세조정</span>
-      <button type="button" className="col-tool" disabled={busy} onClick={() => void send({ deg: Math.max(-8, Math.round((photo.straightenDeg - 0.1) * 10) / 10) })} aria-label="0.1도 왼쪽으로">
-        −
-      </button>
-      <input
-        type="range"
-        min={-8}
-        max={8}
-        step={0.1}
-        value={shown}
-        disabled={busy}
-        onChange={(e) => setVal(Number(e.target.value))}
-        onPointerUp={() => val !== null && void send({ deg: val })}
-        onKeyUp={() => val !== null && void send({ deg: val })}
-        aria-label="수직·수평 각도"
-      />
-      <button type="button" className="col-tool" disabled={busy} onClick={() => void send({ deg: Math.min(8, Math.round((photo.straightenDeg + 0.1) * 10) / 10) })} aria-label="0.1도 오른쪽으로">
-        +
-      </button>
-      <b className="tilt-val">{fmt(shown)}</b>
-      <button type="button" className="col-tool" disabled={busy || photo.autoDeg === 0 || photo.straightenDeg === photo.autoDeg} onClick={() => void send({ auto: true })} title={photo.autoDeg ? `자동으로 찾은 각도 ${fmt(photo.autoDeg)}` : '자동으로 고칠 기울기를 못 찾았습니다'}>
-        자동
-      </button>
-      <button type="button" className="col-tool" disabled={busy || photo.straightenDeg === 0} onClick={() => void send({ restore: true })}>
-        원본 복원
-      </button>
     </div>
   );
 }

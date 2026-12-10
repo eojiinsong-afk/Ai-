@@ -7,7 +7,6 @@
 .lp-film { position: absolute; inset: 9% -4.5% -6.5% 9%; z-index: 1; background: #121211; padding: 3.2% 2.4% 3.6%; display: flex; flex-direction: column; gap: 1.4%;
   transform: translate(10px, 8px) rotate(2deg); transform-origin: 30% 30%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); box-shadow: 0 6px 18px rgba(20, 20, 18, .28); }
 .lp-stage:hover .lp-film, .lp-stage.over .lp-film, .lp-stage:focus-within .lp-film { transform: translate(26px, 14px) rotate(3.5deg); }
-.lp-stage.opening .lp-film { transform: translate(44px, 22px) rotate(5deg); }
 .lp-film-edge { font: 500 7px/1 'IBM Plex Mono', monospace; letter-spacing: .14em; color: #d9a53a; opacity: .85; white-space: nowrap; overflow: hidden; }
 .lp-film-grid { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 2.2%; }
 .lp-frame { position: relative; background: #2a2a28; overflow: hidden; border: 1px solid #0a0a09; }
@@ -26,10 +25,7 @@
 /* 뒷판 + 탭 (SVG: 몸통 0~100%, 탭은 그 위 7%) */
 .lp-back { position: absolute; left: 0; top: -7.5%; width: 100%; height: 107.5%; overflow: visible; z-index: 1; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lp-stage:hover .lp-back, .lp-stage.over .lp-back, .lp-folder:focus-visible .lp-back { transform: translateY(-4px); }
-.lp-stamp { position: absolute; z-index: 2; left: 15%; top: -7.5%; width: 24%; height: 7.5%; display: grid; place-items: center; font: 600 clamp(8px, calc(var(--fw) * .0155), 11px)/1 'IBM Plex Mono', monospace; letter-spacing: .14em; color: #C8372D; opacity: 0; transition: opacity 260ms ease 100ms, transform 380ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
-.lp-stamp::after { content: ''; position: absolute; inset: 24% 10%; border: 1.2px solid #C8372D; transform: rotate(-1.5deg); }
-.lp-stage:hover .lp-stamp, .lp-stage.over .lp-stamp, .lp-folder:focus-visible .lp-stamp { opacity: .9; transform: translateY(-4px); }
-
+.lp-stage:hover 
 /* 비어져 나온 종이 (뒷판과 앞판 사이) */
 .lp-paper { position: absolute; z-index: 2; left: 4.5%; right: 5%; top: 2%; bottom: 10%; background: #F7F5EE; border: 1px solid #D6D3C7; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lp-paper.p1 { transform: rotate(-.9deg); background: #ECE9DD; }
@@ -38,16 +34,14 @@
 .lp-stage:hover .lp-paper.p1, .lp-stage.over .lp-paper.p1 { transform: translate(-3px, -9px) rotate(-1.4deg); }
 .lp-stage:hover .lp-paper.p2, .lp-stage.over .lp-paper.p2 { transform: translate(2px, -15px) rotate(.9deg); }
 .lp-stage:hover .lp-paper.p3, .lp-stage.over .lp-paper.p3 { transform: translate(0, -21px) rotate(-.3deg); }
-.lp-stage.opening .lp-paper.p1 { transform: translate(-5px, -18px) rotate(-1.8deg); }
-.lp-stage.opening .lp-paper.p2 { transform: translate(3px, -30px) rotate(1.2deg); }
-.lp-stage.opening .lp-paper.p3 { transform: translate(0, -42px) rotate(-.4deg); }
 
 /* 앞판: 뒷판보다 살짝 낮다. 책등 쪽(왼쪽 아래)을 축으로 살짝 들린다 */
 .lp-front { position: absolute; z-index: 3; left: 0; right: 0; top: 7%; bottom: 0; background: linear-gradient(180deg, #DDDDDA 0%, #D8D8D5 45%, #D2D2CF 100%); border: 1px solid #ABABA7;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 0 rgba(0, 0, 0, .05), inset -1px 0 0 rgba(255, 255, 255, .35);
   transform-origin: 0 100%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lp-stage:hover .lp-front, .lp-stage.over .lp-front, .lp-folder:focus-visible .lp-front { transform: translate(-2px, -4px) rotate(-.7deg); }
-.lp-stage.opening .lp-front { transform: translate(-6px, -10px) rotate(-2.4deg); transition-duration: 320ms; }
+/* 누르는 순간: 앞판이 도장 눌림에 1~2px 가라앉는다 */
+.lp-stage.opening .lp-front { transform: translate(0, 2px); transition-duration: 120ms; transition-delay: 140ms; }
 /* 종이 결 */
 .lp-front::after { content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: .55;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32  0 0 0 0 .32  0 0 0 0 .30  0 0 0 .17 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
@@ -64,3 +58,12 @@
 /* ARCHIVIST 오려 붙이기: 폴더 너비의 45%, 앞판 윗부분 */
 .lp-word { position: absolute; z-index: 1; left: 54%; top: 17%; margin: 0 0 0 calc(var(--fw) * -0.225); width: calc(var(--fw) * .45); display: flex; justify-content: space-between; align-items: center; }
 .lp-word span { flex: 0 0 auto; display: grid; place-items: center; width: calc(var(--fw) * .45 / 9 - 2px); height: calc(var(--fw) * .45 / 9 * 1.32); font-size: calc(var(--fw) * .45 / 9 * 1.02); line-height: 1; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset, 1px 2px 3px rgba(20, 20, 18, .3); }
+
+/* ── 도장: 누르면 앞판 오른쪽 아래에 쾅 찍힌다 (ARCHIVIST 글자와 겹치지 않는 자리) ── */
+.lp-seal { position: absolute; z-index: 2; right: 7%; bottom: 10%; width: calc(var(--fw) * .27); padding: calc(var(--fw) * .012) 0 calc(var(--fw) * .014); display: grid; justify-items: center; gap: calc(var(--fw) * .004);
+  color: #C8372D; border: calc(var(--fw) * .0055) solid #C8372D; outline: 1px solid #C8372D; outline-offset: calc(var(--fw) * -.0145); transform: rotate(-9deg) scale(1.9); opacity: 0; pointer-events: none; filter: url(#lpInk); mix-blend-mode: multiply; }
+.lp-seal b { font: 700 calc(var(--fw) * .045)/1 'IBM Plex Mono', 'Courier New', monospace; letter-spacing: .12em; padding-left: .12em; }
+.lp-seal i { font: 600 calc(var(--fw) * .019)/1 'IBM Plex Mono', 'Courier New', monospace; font-style: normal; letter-spacing: .2em; }
+.lp-stage.opening .lp-seal { animation: lp-stamp 260ms cubic-bezier(.2, .9, .3, 1.1) 140ms forwards; }
+@keyframes lp-stamp { 0% { opacity: 0; transform: rotate(-9deg) scale(1.9); } 70% { opacity: .95; transform: rotate(-9deg) scale(.96); } 100% { opacity: .9; transform: rotate(-9deg) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .lp-stage.opening .lp-seal { animation: none; opacity: .9; transform: rotate(-9deg); } }
