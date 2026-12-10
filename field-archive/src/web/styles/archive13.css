@@ -110,11 +110,11 @@ body { font-family: var(--sans); }
 }
 .folder:first-child { margin-top: 0; }
 .folder-tab {
-  position: absolute; top: -23px; left: var(--tab-x); display: flex; gap: 8px; align-items: center; height: 23px; max-width: 70%; padding: 0 10px;
+  position: absolute; top: -23px; left: var(--tab-x); display: flex; gap: 8px; align-items: center; height: 23px; max-width: calc(100% - var(--tab-x) - 6px); padding: 0 10px;
   background: var(--fc); color: var(--fci, #111111); border: 1px solid var(--line); border-bottom: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden;
 }
-.folder-tab span { color: inherit; opacity: .75; }
-.folder-tab b { font-weight: 700; }
+.folder-tab span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: inherit; opacity: .75; }
+.folder-tab b { flex: 0 0 auto; font-weight: 700; }
 /* 빨강·파랑 옆 탭 (참고 3) */
 .side-tab { position: absolute; right: -9px; top: 22px; width: 8px; height: 34px; background: var(--fc); border: 1px solid var(--line); border-left: 0; }
 .folder:nth-child(2n) .side-tab { top: 62px; }
@@ -135,6 +135,9 @@ body { font-family: var(--sans); }
 .folder-body > .basket-btn { position: absolute; right: 14px; bottom: -2px; }
 /* 겹쳐 있을 때는 머리(제목·도장)만 — 손을 올린 것과 맨 아래 것만 속이 보인다 */
 .folder-stack .folder .folder-body { opacity: 0; transition: opacity .25s; }
+/* 장소 이름은 평소엔 숨기고, 마우스를 올리면(또는 맨 아래 서류철) 나타난다 */
+.folder-stack .folder .fh-title { opacity: 0; transition: opacity .2s; }
+.folder-stack .folder:hover .fh-title, .folder-stack .folder.lifted .fh-title, .folder-stack .folder:last-child .fh-title, .folder-stack .folder:focus-within .fh-title { opacity: 1; }
 .folder-stack .folder.lifted .folder-body, .folder-stack .folder:last-child .folder-body, .folder-stack .folder:focus-within .folder-body { opacity: 1; }
 .folder:hover, .folder:focus-visible, .folder.lifted { filter: brightness(1.03); }
 .folder:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
