@@ -104,7 +104,7 @@ body { font-family: var(--sans); }
 .folder {
   --fc: var(--p-grey); --tab-x: 0%;
   position: relative; display: block; height: 214px; margin-top: -150px; padding: 0;
-  background: var(--fc); border: 1px solid var(--line); color: var(--fci, var(--ink)); cursor: pointer; outline: none;
+  background: var(--fc); border: 1px solid var(--line); color: var(--ink); cursor: pointer; outline: none;
   transition: transform .55s cubic-bezier(.34, 1.56, .64, 1), filter .2s;
   will-change: transform;
 }
@@ -119,6 +119,7 @@ body { font-family: var(--sans); }
 .side-tab { position: absolute; right: -9px; top: 22px; width: 8px; height: 34px; background: var(--fc); border: 1px solid var(--line); border-left: 0; }
 .folder:nth-child(2n) .side-tab { top: 62px; }
 .folder:nth-child(3n) .side-tab { top: 102px; }
+.folder-head, .of-head { color: var(--fci, var(--ink)); }
 .folder-head { display: flex; align-items: baseline; gap: 10px; height: 40px; padding: 11px 14px 0 34px; }
 .fh-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/1.2 var(--sans); }
 .fh-stamp { flex: 0 0 auto; color: var(--fci, #33332F); font-size: 11px; }
@@ -160,7 +161,7 @@ body { font-family: var(--sans); }
 .folder-open .folder-tab { left: 14px; }
 .of-head { display: grid; gap: 6px; padding: 14px 16px 12px 36px; border-bottom: 1px solid var(--line); }
 .of-stamps { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
-.of-stamps span { padding: 0 4px; background: var(--hl); }
+.of-stamps span { padding: 0 4px; background: var(--hl); color: #111111; }
 .of-head h3 { margin: 0; font: 600 20px/1.25 var(--sans); }
 .of-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .of-sheet { position: relative; margin: 14px 14px 0 30px; padding: 4px 16px 16px 34px; background: #FFFFFF; border: 1px solid var(--line); }
@@ -169,6 +170,18 @@ body { font-family: var(--sans); }
 .of-sheet .punch:nth-of-type(2) { top: 50%; }
 .of-sheet .punch:nth-of-type(3) { bottom: 40px; }
 .of-sheet .hero { padding-top: 18px; }
+/* 대표 사진 + 필름은 스크롤해도 위에 붙어 있어서, 도판 카드를 고치는 동안에도 사진이 보인다 */
+.of-viewer { position: sticky; top: 0; z-index: 6; margin: 0 -16px 0 -34px; padding: 0 16px 8px 34px; background: #FFFFFF; border-bottom: 1px solid var(--line); }
+.of-viewer .hero { padding-top: 14px; }
+.of-viewer .hero-frame { aspect-ratio: auto; height: clamp(120px, 21vh, 190px); background: #EFEFEB; }
+.of-viewer .hero-frame img { object-fit: contain; }
+.of-viewer .film { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 8px; }
+.of-viewer .film-strip { flex: 1 1 auto; min-width: 0; }
+.of-viewer .frame { width: 66px; }
+.of-viewer .frame-basket { position: absolute; right: 8px; top: 20px; z-index: 4; }
+.of-viewer .film-tools { flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+.of-plate .dossier { margin: 0 -16px 0 -34px; }
+@media (max-height: 760px) { .of-viewer { position: static; } }
 .of-sheet .hero-frame { border: 1px solid var(--line); }
 .frame-basket { margin: 8px 0 0; }
 .of-abstract { margin: 14px 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); }
@@ -176,7 +189,7 @@ body { font-family: var(--sans); }
 .of-abstract ol { margin: 0; padding-left: 20px; font: 400 13.5px/1.95 var(--sans); }
 .of-bib { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); }
 .of-bib .bib-card { background: transparent; border: 0 !important; transform: none; box-shadow: none; padding-left: 0; padding-right: 0; }
-.of-plate { margin: 16px 14px 0 30px; border: 1px solid var(--line); background: #FFFFFF; }
+.of-plate { margin: 0; border-bottom: 1px solid var(--line-soft); background: #FFFFFF; }
 .of-plate .dossier { position: static; height: auto; max-height: none; overflow: visible; border: 0; }
 .of-tools { margin: 16px 14px 18px 30px; border: 1px solid var(--line-soft); background: var(--canvas); }
 
@@ -415,3 +428,20 @@ mark.mk-date { background: var(--hl); padding: 0 4px; font-family: var(--type); 
 /* 19단계: 도판 카드 정보 줄(date · location …)을 촘촘히 */
 .dossier-meta .meta-row { min-height: 0; }
 .dossier-meta .meta-key, .dossier-meta .meta-value { padding-top: 2px; padding-bottom: 2px; line-height: 1.35; }
+
+/* 19단계: 녹음 재생 · 떼기 · 녹음 시작 / 좌표 · 저장 · 내 위치 · 지도에서 찍기 — 각각 한 줄 */
+.bib-audio { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.bib-audio .recorder { flex: 1 1 auto; min-width: 0; }
+.bib-audio .rec-row { gap: 8px; }
+.bib-audio .rec-btn { height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.bib-audio .voice-play, .bib-audio .text-btn { height: 28px; padding: 0 10px; white-space: nowrap; flex: 0 0 auto; }
+.bib-audio .rec-time { font-size: 13px; }
+.bib-geo { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; }
+.bib-geo .bib-label { flex: 0 0 auto; margin: 0; line-height: 30px; }
+.bib-geo .geo-input { flex: 1 1 auto; min-width: 0; }
+.bib-geo .geo-row { flex-wrap: nowrap; }
+.bib-geo .geo-row input { flex: 1 1 80px; min-width: 70px; }
+.bib-geo .geo-row .text-btn { flex: 0 0 auto; white-space: nowrap; padding: 0 8px; }
+
+/* 서류철 맨 아래 줄 버튼: 흰 글자가 연한 바탕에서 안 보이던 것 */
+.of-tools .action-btn.primary { background: #111111 !important; color: #FFFFFF !important; }

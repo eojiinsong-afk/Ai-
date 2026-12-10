@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { api, type Book, fileUrl, ledgerUrl } from '../lib/api';
+import { api, type Book, fileUrl } from '../lib/api';
 import { GeoInput } from './GeoInput';
 import type { AnnotateContext } from '../lib/annotate';
 import { snippetsOf } from '../lib/snippet';
@@ -98,18 +98,14 @@ export function BibCard({ book }: { book: Book }) {
       ) : book.dossierStatus === 'failed' ? (
         <p className="bib-status bad">분석 실패 — {book.dossierError ?? ''}</p>
       ) : null}
-      <ol className="bib-abstract">
-        {d?.abstract.length ? (
-          d.abstract.slice(0, 3).map((l, i) => (
-            <li key={i}>
-              <Marked text={l} ctx={ctx} />
-            </li>
-          ))
-        ) : (
-          <li className="empty">3줄 초록 — 통합 분석 전</li>
-        )}
-      </ol>
-      <VoiceBlock book={book} transcript={d?.transcript ?? ''} ctx={ctx} />
+      {/* 녹음 재생 · 떼기 · 녹음 시작 — 한 줄 */}
+      <AudioRow book={book} busy={sending} onRecorded={(r) => void attach(r)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} onChanged={refresh} />
+      <VoiceBlock transcript={d?.transcript ?? ''} ctx={ctx} />
+      {/* 좌표 · 좌표 저장 · 내 위치 · 지도에서 찍기 — 한 줄 */}
+      <div className="bib-geo">
+        <span className="bib-label">좌표</span>
+        <GeoInput value={book.geo} onSave={(ll) => saveGeo(ll)} onClear={book.geo ? () => saveGeo({ clear: true }) : undefined} onMapPick={() => useWorkspace.getState().setPickFor(book.id)} />
+      </div>
       <dl className="bib-rows">
         {rows.map(([k, v]) => (
           <div key={k}>
@@ -143,30 +139,11 @@ export function BibCard({ book }: { book: Book }) {
           </button>
         )}
       </div>
-      <div className="bib-audio">
-        <span className="bib-label">녹음</span>
-        {book.audioKey && (
-          <div className="bib-audio-now">
-            <audio controls preload="none" src={fileUrl(book.audioKey)} />
-            <button type="button" className="text-btn" onClick={() => void api.removeAudio(book.id).then(refresh, showError)} title="녹음 떼기">
-              떼기
-            </button>
-          </div>
-        )}
-        <Recorder busy={sending} keepPlayback={false} onRecorded={(r) => void attach(r)} onTranscript={(t) => setMemo((m) => (m.trim() ? `${m.trim()}\n${t}` : t))} />
-      </div>
-      <div className="bib-geo">
-        <span className="bib-label">좌표</span>
-        <GeoInput value={book.geo} onSave={(ll) => saveGeo(ll)} onClear={book.geo ? () => saveGeo({ clear: true }) : undefined} onMapPick={() => useWorkspace.getState().setPickFor(book.id)} />
-      </div>
       <div className="bib-actions">
         <button type="button" className="action-btn signal-btn" onClick={() => void analyze()} disabled={running}>
           {running && <span className="spinner" />}
           {book.dossierStatus === 'done' ? '통합 분석 다시' : '통합 분석'}
         </button>
-        <a className="action-btn" href={ledgerUrl({ books: [book.id] })} download>
-          ⤓ CSV
-        </a>
       </div>
     </section>
   );
@@ -226,15 +203,24 @@ function ClassPicker({ book }: { book: Book }) {
   );
 }
 
-/** 18단계: 초록 바로 아래 — [▶ 현장 음성 재생] + 받아쓴 글(YAMP 표시). 검색어가 있으면 맞은 대목을 먼저 보여 준다 */
-function VoiceBlock({ book, transcript, ctx }: { book: Book; transcript: string; ctx: AnnotateContext }) {
-  const q = useUi((s) => s.q).trim();
+/** 녹음 재생 · 떼기 · 녹음 시작 — 같은 줄. 재생은 숨은 <audio> 를 누름/멈춤으로 조작 */
+function AudioRow({
+  book,
+  busy,
+  onRecorded,
+  onTranscript,
+  onChanged,
+}: {
+  book: Book;
+  busy: boolean;
+  onRecorded: (r: Recording) => void;
+  onTranscript: (t: string) => void;
+  onChanged: () => void;
+}) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
-  if (!book.audioKey && !transcript) return null;
-  const hits = q && transcript ? snippetsOf(transcript, q, 3) : [];
   return (
-    <div className="bib-voice">
+    <div className="bib-audio">
       {book.audioKey && (
         <>
           <button
@@ -248,11 +234,26 @@ function VoiceBlock({ book, transcript, ctx }: { book: Book; transcript: string;
             }}
             aria-pressed={playing}
           >
-            {playing ? '■ 재생 중지' : '▶ 현장 음성 재생'}
+            {playing ? '■ 재생 중지' : '▶ 녹음 재생'}
           </button>
           <audio ref={audio} preload="none" src={fileUrl(book.audioKey)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+          <button type="button" className="text-btn" onClick={() => void api.removeAudio(book.id).then(onChanged, showError)} title="녹음 떼기">
+            떼기
+          </button>
         </>
       )}
+      <Recorder busy={busy} keepPlayback={false} onRecorded={onRecorded} onTranscript={onTranscript} />
+    </div>
+  );
+}
+
+/** 18단계: 받아쓴 글(YAMP 표시). 검색어가 있으면 맞은 대목을 먼저 보여 준다 */
+function VoiceBlock({ transcript, ctx }: { transcript: string; ctx: AnnotateContext }) {
+  const q = useUi((s) => s.q).trim();
+  if (!transcript) return null;
+  const hits = q ? snippetsOf(transcript, q, 3) : [];
+  return (
+    <div className="bib-voice">
       {hits.length > 0 && (
         <ul className="voice-hits" aria-label="검색어가 나온 대목">
           {hits.map((h, i) => (
@@ -264,11 +265,9 @@ function VoiceBlock({ book, transcript, ctx }: { book: Book; transcript: string;
           ))}
         </ul>
       )}
-      {transcript && (
-        <p className="voice-text">
-          <Marked text={transcript} ctx={ctx} />
-        </p>
-      )}
+      <p className="voice-text">
+        <Marked text={transcript} ctx={ctx} />
+      </p>
     </div>
   );
 }

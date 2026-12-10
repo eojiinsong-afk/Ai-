@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { api, type Book, type BookDetail, type Domain, ledgerUrl } from '../lib/api';
+import { api, type Book, type BookDetail, type Domain } from '../lib/api';
 import { dropOnBook, groupsFromPicked } from '../lib/drop-actions';
 import { ALL_TRACKS } from '../lib/queries';
 import { pad } from '../lib/records';
@@ -34,14 +34,11 @@ export function RecordStrip({ data, no }: { data: BookDetail; no: string | null 
     void qc.invalidateQueries({ queryKey: ['books'] });
   };
 
-  const reanalyzeAll = async (reason: 'category' | 'button') => {
+  const reanalyzeAll = async (reason: 'category') => {
     const ui = useUi.getState();
     const go1 = await ui.ask({
-      title: reason === 'category' ? '이 프로젝트 사진을 새 분야 기준으로 다시 분석할까요?' : '이 프로젝트 사진을 모두 다시 분석할까요?',
-      body:
-        reason === 'category'
-          ? `분야를 '${book.category === '건축' ? '전시' : '건축'}'(으)로 바꿨습니다. 다시 분석하면 그 분야에 맞는 방식으로 제목과 태그를 새로 붙입니다.`
-          : 'AI 가 제목·태그·설명을 처음부터 다시 붙입니다.',
+      title: '이 프로젝트 사진을 새 분야 기준으로 다시 분석할까요?',
+      body: `분야를 '${book.category === '건축' ? '전시' : '건축'}'(으)로 바꿨습니다. 다시 분석하면 그 분야에 맞는 방식으로 제목과 태그를 새로 붙입니다.`,
       actions: [
         { label: '그대로 두기', value: 'no', kind: 'ghost' },
         { label: '다시 분석', value: 'yes', kind: 'primary' },
@@ -140,15 +137,9 @@ export function RecordStrip({ data, no }: { data: BookDetail; no: string | null 
           <button type="button" className="action-btn tray-btn" onClick={() => void useTray.getState().addRecords([id])} disabled={total === 0}>
             + 문헌철 전체 담기
           </button>
-          <a className="action-btn" href={ledgerUrl({ books: [id] })} download title="이 문헌철의 기록대장 CSV">
-            ⤓ CSV
-          </a>
           <button type="button" className="action-btn primary" onClick={() => fileInput.current?.click()}>
             <span className="mini-cross" />
             도판 추가
-          </button>
-          <button type="button" className="action-btn" onClick={() => void reanalyzeAll('button')} disabled={total === 0}>
-            ↻ RE-ANALYZE ALL
           </button>
           <button type="button" className="action-btn danger" onClick={() => void removeBook()}>
             × DELETE

@@ -294,18 +294,23 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
         <span className="punch" aria-hidden="true" />
         <span className="punch" aria-hidden="true" />
         <span className="punch" aria-hidden="true" />
-        <HeroPhoto
-          photo={shown}
-          call={callOf(b)}
-          sub={shown ? `${frameName(idx)} / ${photos.length}` : undefined}
-          scanning={shown?.analysisStatus === 'processing' || running}
-          caption={shown ? shown.plateCaption || shown.title || shown.filename : undefined}
-        />
-        {shown && (
-          <button type="button" className={`basket-btn frame-basket${shownInTray ? ' on' : ''}`} onClick={() => useTray.getState().toggle(shown)}>
-            {shownInTray ? `✓ ${frameName(idx)} 출력 담김` : `+ 출력 담기 · ${frameName(idx)}`}
-          </button>
+        {/* ① 대표 사진 + ② 사진 리스트(필름) — 위에 붙어 있어서 아래 도판 카드를 고치는 동안에도 사진이 보인다 */}
+        <div className="of-viewer">
+          <HeroPhoto photo={shown} call={callOf(b)} sub={shown ? `${frameName(idx)} / ${photos.length}` : undefined} scanning={shown?.analysisStatus === 'processing' || running} />
+          {shown && (
+            <button type="button" className={`basket-btn frame-basket${shownInTray ? ' on' : ''}`} onClick={() => useTray.getState().toggle(shown)}>
+              {shownInTray ? `✓ ${frameName(idx)} 출력 담김` : `+ 출력 담기 · ${frameName(idx)}`}
+            </button>
+          )}
+          <FilmStrip photos={photos} activeId={shown?.id ?? null} coverId={coverId} onPick={(pid) => useUi.getState().openPhoto(pid)} onCover={(pid) => void setCover(pid)} uploads={uploads} />
+        </div>
+        {/* ③ 도판 카드 */}
+        {book && bookQ.data && (
+          <div className="of-plate">
+            <Dossier photoId={shown?.id ?? null} index={idx + 1} recordNo={book.callNumber} hideVisual />
+          </div>
         )}
+        {/* ④ 3줄 초록 */}
         <section className="of-abstract" aria-label="3줄 초록">
           <span className="of-kicker">ABSTRACT / 3줄 초록</span>
           {abs.length ? (
@@ -320,7 +325,7 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
             <p className="muted">통합 분석 전</p>
           )}
         </section>
-        <FilmStrip photos={photos} activeId={shown?.id ?? null} coverId={coverId} onPick={(pid) => useUi.getState().openPhoto(pid)} onCover={(pid) => void setCover(pid)} uploads={uploads} />
+        {/* ⑤ 현장 음성 · 좌표 · 서지 */}
         {book && (
           <section className="of-bib" aria-label="서지">
             <BibCard book={book} />
@@ -329,14 +334,9 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
       </div>
 
       {book && bookQ.data && (
-        <>
-          <div className="of-plate">
-            <Dossier photoId={shown?.id ?? null} index={idx + 1} recordNo={book.callNumber} hideVisual />
-          </div>
-          <div className="of-tools">
-            <RecordStrip data={bookQ.data} no={numbers.get(id) ?? null} />
-          </div>
-        </>
+        <div className="of-tools">
+          <RecordStrip data={bookQ.data} no={numbers.get(id) ?? null} />
+        </div>
       )}
     </article>
   );
