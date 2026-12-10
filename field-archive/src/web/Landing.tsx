@@ -1,7 +1,8 @@
 /**
- * 18단계 랜딩 `/` — #FAFAF8 한 화면에 서류철 하나. 위아래 막대도, 바깥 글자도 없이 오른쪽 아래 작은 링크 하나뿐.
- * 서류철 뒤에는 면필름 한 장이 끼워져 있고, 마우스를 올리면 더 빠져나온다.
- * 서류철을 누르거나 사진을 놓으면 열리면서 /archive 의 [추가] 열로 사진이 넘어간다.
+ * 18단계 랜딩 `/` — #FAFAF8 한 화면에 서류철 하나. 위아래 막대도, 바깥 글자도, 버튼도 없다.
+ * 뒷판(색인 탭) · 비어져 나온 종이 · 앞판(바인더 구멍 · ARCHIVIST) 세 겹에, 뒤에는 면필름이 끼어 있다.
+ * 마우스를 올리면 앞판이 살짝 들리고 종이·필름이 빠져나온다 — 늘 이동과 기울임만 써서 모양이 찌그러지지 않는다.
+ * 서류철을 누르면 열리면서 곧장 /archive (서고)로 간다. 사진을 놓으면 그 사진을 [추가] 열에 담은 채로 들어간다.
  */
 import { useEffect, useRef, useState } from 'react';
 import { entriesFromDataTransfer } from './lib/drop-dom';
@@ -27,28 +28,17 @@ const FRAMES = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2', 'B3', 'B4', 'B5'
 const OPEN_MS = 320;
 
 export function Landing() {
-  const input = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(false);
   const [over, setOver] = useState(false);
-  const since = useRef(0);
+  const timer = useRef(0);
 
-  /** 열리는 모션(320ms)을 다 보여 준 뒤 작업대로 */
+  /** 열리는 모션(320ms)을 보여 준 뒤 서고로 */
   const enter = () => {
-    const wait = Math.max(0, OPEN_MS - (Date.now() - since.current));
-    window.setTimeout(() => goPage('archive'), wait);
-  };
-  const begin = () => {
-    since.current = Date.now();
+    if (timer.current) return;
     setOpening(true);
+    timer.current = window.setTimeout(() => goPage('archive'), OPEN_MS);
   };
-
-  // 파일 창에서 [취소] 하면 서류철을 다시 닫는다
-  useEffect(() => {
-    const el = input.current;
-    const onCancel = () => setOpening(false);
-    el?.addEventListener('cancel', onCancel);
-    return () => el?.removeEventListener('cancel', onCancel);
-  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // 서류철 밖에 놓아도 브라우저가 사진을 열어 버리지 않게
   useEffect(() => {
@@ -61,16 +51,9 @@ export function Landing() {
     };
   }, []);
 
-  const take = (files: File[]) => {
-    const n = useIntake.getState().add(files);
-    if (n) enter();
-    else setOpening(false);
-  };
-
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setOver(false);
-    begin();
     try {
       const { entries, files } = entriesFromDataTransfer(e.dataTransfer);
       const groups = await groupDropped(entries, files);
@@ -78,15 +61,11 @@ export function Landing() {
         const t = await f.text();
         if (t.trim()) useIntake.getState().setMemo((m) => (m ? `${m}\n${t.trim()}` : t.trim()));
       }
-      take(groups.flatMap((g) => g.files));
+      useIntake.getState().add(groups.flatMap((g) => g.files));
     } catch {
-      setOpening(false);
+      /* 놓은 것을 못 읽어도 서고로는 간다 */
     }
-  };
-
-  const pick = () => {
-    begin();
-    input.current?.click();
+    enter();
   };
 
   return (
@@ -109,7 +88,7 @@ export function Landing() {
       >
         {/* 면필름: 서류철 뒤, 오른쪽·아래 끝만 삐져나온다 */}
         <div className="lp-film" aria-hidden="true">
-          <span className="lp-film-edge top">ARCHIVIST 400 SAFETY FILM · 120</span>
+          <span className="lp-film-edge">ARCHIVIST 400 SAFETY FILM · 120</span>
           <div className="lp-film-grid">
             {FRAMES.map((f, i) => (
               <div key={f} className={`lp-frame fr${i % 6}`}>
@@ -117,68 +96,60 @@ export function Landing() {
               </div>
             ))}
           </div>
-          <span className="lp-film-edge bottom">▸ 1 2 3 4 5 6 · 7 8 9 10 11 12</span>
+          <span className="lp-film-edge">▸ 1 2 3 4 5 6 · 7 8 9 10 11 12</span>
         </div>
 
         <div
-          className="lp-cover"
-          role="button"
+          className="lp-folder"
+          role="link"
           tabIndex={0}
-          aria-label="사진 놓기 — 서류철 열기"
-          onClick={pick}
+          aria-label="서고 열기"
+          onClick={enter}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              pick();
+              enter();
             }
           }}
         >
-          <div className="lp-tab">
-            <span className="lp-stamp">+ INTAKE</span>
+          {/* 뒷판 + 계단식 색인 탭 (비어 있음). 가로세로 비율이 몸통과 같아 늘어나도 선 굵기·모서리가 그대로 */}
+          <svg className="lp-back" viewBox="0 -60 1000 860" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="lpBack" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#CFCFCB" />
+                <stop offset="1" stopColor="#C2C2BE" />
+              </linearGradient>
+            </defs>
+            <path d="M0 0H70V-28H150V-60H390V0H1000V800H0Z" fill="url(#lpBack)" stroke="#A3A39E" strokeWidth="1.2" vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
+            <path d="M150 -58H388M72 -26H148" stroke="#FFFFFF" strokeOpacity=".5" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <span className="lp-stamp">→ ARCHIVE</span>
+          {/* 비어져 나온 종이 */}
+          <i className="lp-paper p1" aria-hidden="true" />
+          <i className="lp-paper p2" aria-hidden="true" />
+          <i className="lp-paper p3" aria-hidden="true" />
+          {/* 앞판 */}
+          <div className="lp-front">
+            <i className="lp-crease" aria-hidden="true" />
+            <div className="lp-holes" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+            <h1 className="lp-word" aria-label="ARCHIVIST">
+              {LETTERS.map((l, i) => (
+                <span
+                  key={i}
+                  aria-hidden="true"
+                  style={{ background: l.bg, color: l.fg, fontFamily: l.font, fontWeight: l.w, transform: `translateY(${l.dy}%) rotate(${l.rot}deg)` }}
+                >
+                  {l.ch}
+                </span>
+              ))}
+            </h1>
           </div>
-          <div className="lp-holes" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
-          <h1 className="lp-word" aria-label="ARCHIVIST">
-            {LETTERS.map((l, i) => (
-              <span
-                key={i}
-                aria-hidden="true"
-                style={{ background: l.bg, color: l.fg, fontFamily: l.font, fontWeight: l.w, transform: `translateY(${l.dy}%) rotate(${l.rot}deg)` }}
-              >
-                {l.ch}
-              </span>
-            ))}
-          </h1>
         </div>
-        <input
-          ref={input}
-          className="lp-input"
-          type="file"
-          accept="image/*"
-          multiple
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={(e) => {
-            const list = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            if (list.length) take(list);
-            else setOpening(false);
-          }}
-        />
       </div>
-      <a
-        className="lp-link"
-        href="/archive"
-        onClick={(e) => {
-          e.preventDefault();
-          goPage('archive');
-        }}
-      >
-        [서고 바로가기 →]
-      </a>
     </div>
   );
 }
