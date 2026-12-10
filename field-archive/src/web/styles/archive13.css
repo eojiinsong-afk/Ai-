@@ -103,7 +103,7 @@ body { font-family: var(--sans); }
 .folder-stack { flex: 1 1 auto; overflow-y: auto; padding: 38px 18px 190px 18px; }
 .folder {
   --fc: var(--p-grey); --tab-x: 0%;
-  position: relative; display: block; height: 214px; margin-top: -150px; padding: 0;
+  position: relative; display: block; height: 214px; margin-top: -180px; padding: 0;
   background: var(--fc); border: 1px solid var(--line); color: var(--ink); cursor: pointer; outline: none;
   transition: transform .55s cubic-bezier(.34, 1.56, .64, 1), filter .2s;
   will-change: transform;

@@ -18,7 +18,7 @@ import { useUploads } from '../lib/uploads';
 import { RecordStrip } from '../components/RecordStrip';
 
 /** 손을 올리면 아래 서류철이 이만큼 내려가 속이 보인다 (px) */
-const REVEAL = 150;
+const REVEAL = 180;
 const callOf = (b: { callNumber: string | null }) => b.callNumber ?? '540.미분류';
 const classOf = (b: { className: string | null }) => (b.className ? `540.${b.className}` : null);
 
