@@ -9,6 +9,7 @@ import { useKeys } from '../lib/keys-store';
 import { useTray } from '../lib/tray-store';
 import { showError, useUi } from '../lib/store';
 import { useAudio } from '../lib/sound';
+import { goPage } from '../lib/page';
 
 /** 아래 고정 상태 줄: 엔진(오류 그대로) · 분석 진행 · 개수 · [AI 훈련] · 소리 · 시연 초기화 */
 export function StatusBar() {
@@ -20,6 +21,9 @@ export function StatusBar() {
   const photos = books.reduce((n, b) => n + b.photoCount, 0);
   return (
     <footer className="status-bar">
+      <button type="button" className="sb-btn sb-home" onClick={() => goPage('landing')} title="첫 화면(서류철)으로" aria-label="ARCHIVIST — 첫 화면으로">
+        ◂ ARCHIVIST
+      </button>
       <AiStatus />
       <AnalysisStatus />
       <span className="sb-counts" title="문헌철 · 도판 · 좌표 · 출력 바구니">

@@ -120,29 +120,36 @@ export function Landing() {
               <feComposite in="SourceGraphic" in2="m" operator="in" />
             </filter>
           </svg>
-          {/* 뒷판 + 계단식 색인 탭 (비어 있음). 가로세로 비율이 몸통과 같아 늘어나도 선 굵기·모서리가 그대로 */}
-          <svg className="lp-back" viewBox="0 -60 1000 860" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="lpBack" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#CFCFCB" />
-                <stop offset="1" stopColor="#C2C2BE" />
-              </linearGradient>
-            </defs>
-            <path d="M0 0H70V-28H150V-60H390V0H1000V800H0Z" fill="url(#lpBack)" stroke="#A3A39E" strokeWidth="1.2" vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
-            <path d="M150 -58H388M72 -26H148" stroke="#FFFFFF" strokeOpacity=".5" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          {/* ① 뒷판 #C6C6C2 — 왼쪽 위 계단 탭(폭 50%·높이 26px, 오른쪽이 45°로 내려옴). 좌표는 680×460 도면 기준 */}
+          <svg className="lp-back" viewBox="0 -26 680 486" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 460V-22Q0 -26 4 -26H314L340 0H680V460Z" fill="#C6C6C2" stroke="#A8A8A3" strokeWidth="1.1" vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
+            <path d="M6 -25H313.5L339 0" fill="none" stroke="#FFFFFF" strokeOpacity=".45" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           </svg>
-          {/* 비어져 나온 종이 */}
+          {/* ② 사이에 낀 종이 두 장 (폭 94%, 4px씩 어긋남) */}
           <i className="lp-paper p1" aria-hidden="true" />
           <i className="lp-paper p2" aria-hidden="true" />
-          <i className="lp-paper p3" aria-hidden="true" />
-          {/* 앞판 */}
+          {/* ③ 앞표지 #D8D8D5 — 오른쪽 위 계단 탭(폭 46%·높이 28px, 왼쪽이 45°로 올라감) + 아래 모서리 작은 홈 두 개 */}
           <div className="lp-front">
-            <i className="lp-crease" aria-hidden="true" />
-            <div className="lp-holes" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </div>
+            <svg className="lp-front-svg" viewBox="0 -12 680 472" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="lpFront" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#DDDDDA" />
+                  <stop offset=".45" stopColor="#D8D8D5" />
+                  <stop offset="1" stopColor="#D2D2CF" />
+                </linearGradient>
+                <clipPath id="lpFrontClip">
+                  <path d="M0 457V16H367.2L395.2 -12H676Q680 -12 680 -8V457H666V460H14V457Z" />
+                </clipPath>
+                <filter id="lpGrain" x="0" y="0" width="100%" height="100%">
+                  <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4" stitchTiles="stitch" />
+                  <feColorMatrix values="0 0 0 0 .32  0 0 0 0 .32  0 0 0 0 .30  0 0 0 .17 0" />
+                </filter>
+              </defs>
+              <path d="M0 457V16H367.2L395.2 -12H676Q680 -12 680 -8V457H666V460H14V457Z" fill="url(#lpFront)" />
+              <rect x="0" y="-12" width="680" height="472" filter="url(#lpGrain)" clipPath="url(#lpFrontClip)" opacity=".55" style={{ mixBlendMode: 'multiply' }} />
+              <path d="M1 456V17H367.6L395.6 -11H676" fill="none" stroke="#FFFFFF" strokeOpacity=".6" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              <path d="M0 457V16H367.2L395.2 -12H676Q680 -12 680 -8V457H666V460H14V457Z" fill="none" stroke="#ABABA7" strokeWidth="1.1" vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
+            </svg>
             <h1 className="lp-word" aria-label="ARCHIVIST">
               {LETTERS.map((l, i) => (
                 <span

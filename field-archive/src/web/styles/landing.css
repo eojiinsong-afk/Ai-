@@ -1,10 +1,10 @@
 /* 18단계 랜딩: 한 화면 · 스크롤 없음 · 서류철(뒷판 + 종이 + 앞판) + 면필름. 3D 원근은 쓰지 않는다 — 사각형이 사다리꼴로 찌그러지지 않게 */
 .lp { position: fixed; inset: 0; background: #FAFAF8; overflow: hidden; display: grid; place-items: center; }
 .lp * { box-sizing: border-box; border-radius: 0 !important; }
-.lp-stage { --fw: min(640px, 82vw, calc((100vh - 170px) * 1.25)); position: relative; width: var(--fw); aspect-ratio: 1.25; margin-top: calc(var(--fw) * .05); }
+.lp-stage { --fw: min(680px, 84vw, calc((100vh - 190px) * 1.478)); position: relative; width: var(--fw); aspect-ratio: 680 / 460; margin-top: calc(var(--fw) * .045); }
 
 /* ── 면필름 (서류철 뒤) ── */
-.lp-film { position: absolute; inset: 9% -4.5% -6.5% 9%; z-index: 1; background: #121211; padding: 3.2% 2.4% 3.6%; display: flex; flex-direction: column; gap: 1.4%;
+.lp-film { position: absolute; inset: 24% -6% -8.5% 26%; z-index: 1; background: #121211; padding: 3.2% 2.4% 3.6%; display: flex; flex-direction: column; gap: 1.4%;
   transform: translate(10px, 8px) rotate(2deg); transform-origin: 30% 30%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); box-shadow: 0 6px 18px rgba(20, 20, 18, .28); }
 .lp-stage:hover .lp-film, .lp-stage.over .lp-film, .lp-stage:focus-within .lp-film { transform: translate(26px, 14px) rotate(3.5deg); }
 .lp-film-edge { font: 500 7px/1 'IBM Plex Mono', monospace; letter-spacing: .14em; color: #d9a53a; opacity: .85; white-space: nowrap; overflow: hidden; }
@@ -18,46 +18,31 @@
 .fr4 { background: linear-gradient(90deg, #262624 0 30%, #4d4d48 30% 34%, #262624 34% 66%, #4d4d48 66% 70%, #262624 70%); }
 .fr5 { background: linear-gradient(160deg, #50504b, #1f1f1d 70%); }
 
-/* ── 서류철 ── 한 덩어리로 얹혀 있고, 겹마다 이동·기울임만 */
-.lp-folder { position: absolute; inset: 0; z-index: 2; cursor: pointer; outline: none; filter: drop-shadow(0 10px 14px rgba(20, 20, 18, .16)); transition: filter 380ms cubic-bezier(0.22, 1, 0.36, 1); }
-.lp-stage:hover .lp-folder, .lp-stage.over .lp-folder, .lp-folder:focus-visible { filter: drop-shadow(0 18px 22px rgba(20, 20, 18, .24)); }
+/* ── 서류철 ── 680×460 도면 기준 3겹: ① 뒷판(z2) ② 종이 두 장(z3) ③ 앞표지(z4). 겹마다 이동·기울임만 */
+.lp-folder { position: absolute; inset: 0; z-index: 2; cursor: pointer; outline: none; }
 
-/* 뒷판 + 탭 (SVG: 몸통 0~100%, 탭은 그 위 7%) */
-.lp-back { position: absolute; left: 0; top: -7.5%; width: 100%; height: 107.5%; overflow: visible; z-index: 1; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* ① 뒷판 + 왼쪽 위 계단 탭: 몸통 0~100%, 탭은 그 위 26/460 */
+.lp-back { position: absolute; left: 0; top: -5.652%; width: 100%; height: 105.652%; overflow: visible; z-index: 2; filter: drop-shadow(0 3px 6px rgba(20, 20, 18, .08)); transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lp-stage:hover .lp-back, .lp-stage.over .lp-back, .lp-folder:focus-visible .lp-back { transform: translateY(-4px); }
-.lp-stage:hover 
-/* 비어져 나온 종이 (뒷판과 앞판 사이) */
-.lp-paper { position: absolute; z-index: 2; left: 4.5%; right: 5%; top: 2%; bottom: 10%; background: #F7F5EE; border: 1px solid #D6D3C7; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
-.lp-paper.p1 { transform: rotate(-.9deg); background: #ECE9DD; }
-.lp-paper.p2 { transform: rotate(.6deg); background: #F2EFE6; left: 6%; right: 4%; }
-.lp-paper.p3 { transform: rotate(-.2deg); }
-.lp-stage:hover .lp-paper.p1, .lp-stage.over .lp-paper.p1 { transform: translate(-3px, -9px) rotate(-1.4deg); }
-.lp-stage:hover .lp-paper.p2, .lp-stage.over .lp-paper.p2 { transform: translate(2px, -15px) rotate(.9deg); }
-.lp-stage:hover .lp-paper.p3, .lp-stage.over .lp-paper.p3 { transform: translate(0, -21px) rotate(-.3deg); }
 
-/* 앞판: 뒷판보다 살짝 낮다. 책등 쪽(왼쪽 아래)을 축으로 살짝 들린다 */
-.lp-front { position: absolute; z-index: 3; left: 0; right: 0; top: 7%; bottom: 0; background: linear-gradient(180deg, #DDDDDA 0%, #D8D8D5 45%, #D2D2CF 100%); border: 1px solid #ABABA7;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 0 rgba(0, 0, 0, .05), inset -1px 0 0 rgba(255, 255, 255, .35);
-  transform-origin: 0 100%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* ② 사이에 낀 종이 두 장: 폭 94%, 위 끝이 4px씩 어긋나 뒷판과 앞표지 사이로 삐져나온다 */
+.lp-paper { position: absolute; z-index: 3; left: 3%; width: 94%; bottom: 6%; background: #FAFAF8; border: 1px solid #D6D6D0; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lp-paper.p1 { top: .87%; background: #F0F0EC; transform: rotate(-.4deg); }
+.lp-paper.p2 { top: 1.74%; transform: rotate(.3deg); }
+.lp-stage:hover .lp-paper.p1, .lp-stage.over .lp-paper.p1 { transform: translate(-3px, -9px) rotate(-1deg); }
+.lp-stage:hover .lp-paper.p2, .lp-stage.over .lp-paper.p2 { transform: translate(2px, -15px) rotate(.7deg); }
+
+/* ③ 앞표지: 뒷판보다 16px 낮고, 오른쪽 위 계단 탭이 28px 솟아 있다. 왼쪽 아래를 축으로 살짝 들린다 */
+.lp-front { position: absolute; z-index: 4; left: 0; width: 100%; top: -2.609%; height: 102.609%; transform-origin: 0 100%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lp-front-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .08)); transition: filter 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lp-stage:hover .lp-front, .lp-stage.over .lp-front, .lp-folder:focus-visible .lp-front { transform: translate(-2px, -4px) rotate(-.7deg); }
-/* 누르는 순간: 앞판이 도장 눌림에 1~2px 가라앉는다 */
+.lp-stage:hover .lp-front-svg, .lp-stage.over .lp-front-svg, .lp-folder:focus-visible .lp-front-svg { filter: drop-shadow(0 12px 16px rgba(0, 0, 0, .13)); }
+/* 누르는 순간: 도장 눌림에 앞표지가 1~2px 가라앉는다 */
 .lp-stage.opening .lp-front { transform: translate(0, 2px); transition-duration: 120ms; transition-delay: 140ms; }
-/* 종이 결 */
-.lp-front::after { content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: .55;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32  0 0 0 0 .32  0 0 0 0 .30  0 0 0 .17 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
-/* 책등 접힌 자리 (세로 주름 두 줄) */
-.lp-front::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5.2%; pointer-events: none;
-  background: linear-gradient(90deg, rgba(0, 0, 0, .1), rgba(0, 0, 0, .025) 55%, rgba(255, 255, 255, .28) 88%, rgba(0, 0, 0, .09) 100%); border-right: 1px solid rgba(0, 0, 0, .12); }
-/* 윗부분 접은 선 */
-.lp-crease { position: absolute; left: 0; right: 0; top: 3.6%; height: 2px; border-top: 1px solid rgba(0, 0, 0, .09); border-bottom: 1px solid rgba(255, 255, 255, .55); pointer-events: none; }
 
-/* 바인더 펀치 구멍 */
-.lp-holes { position: absolute; left: 2.2%; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: space-around; padding: 9% 0; z-index: 1; }
-.lp-holes i { width: calc(var(--fw) * .03); height: calc(var(--fw) * .03); min-width: 14px; min-height: 14px; background: #FAFAF8; border: 1px solid #A9A9A4; border-radius: 50% !important; box-shadow: inset 0 2px 3px rgba(20, 20, 18, .3), 0 1px 0 rgba(255, 255, 255, .6); }
-
-/* ARCHIVIST 오려 붙이기: 폴더 너비의 45%, 앞판 윗부분 */
-.lp-word { position: absolute; z-index: 1; left: 54%; top: 17%; margin: 0 0 0 calc(var(--fw) * -0.225); width: calc(var(--fw) * .45); display: flex; justify-content: space-between; align-items: center; }
-.lp-word span { flex: 0 0 auto; display: grid; place-items: center; width: calc(var(--fw) * .45 / 9 - 2px); height: calc(var(--fw) * .45 / 9 * 1.32); font-size: calc(var(--fw) * .45 / 9 * 1.02); line-height: 1; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset, 1px 2px 3px rgba(20, 20, 18, .3); }
+/* ARCHIVIST 오려 붙이기: 앞표지 위쪽 절반 가운데 */
+.lp-word { position: absolute; z-index: 1; left: 50%; top: 29%; margin: 0; width: calc(var(--fw) * .5); transform: translate(-50%, -50%); display: flex; justify-content: space-between; align-items: center; }
+.lp-word span { flex: 0 0 auto; display: grid; place-items: center; width: calc(var(--fw) * .5 / 9 - 2px); height: calc(var(--fw) * .5 / 9 * 1.32); font-size: calc(var(--fw) * .5 / 9 * 1.02); line-height: 1; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset, 1px 2px 3px rgba(20, 20, 18, .3); }
 
 /* ── 도장: 누르면 앞판 오른쪽 아래에 쾅 찍힌다 (ARCHIVIST 글자와 겹치지 않는 자리) ── */
 .lp-seal { position: absolute; z-index: 2; right: 7%; bottom: 10%; width: calc(var(--fw) * .27); padding: calc(var(--fw) * .012) 0 calc(var(--fw) * .014); display: grid; justify-items: center; gap: calc(var(--fw) * .004);

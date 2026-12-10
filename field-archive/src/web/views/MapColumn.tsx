@@ -5,7 +5,7 @@ import { api, type BookPlace, type BookSummary } from '../lib/api';
 import { type LatLng } from '../lib/geo';
 import { KakaoLoadError, type KakaoMaps, type KMap, type KMarker, type KMarkerImage, kakaoLoadState, kakaoLog, loadKakao, searchAddress, searchPlacesDetailed } from '../lib/kakao';
 import { type KakaoLoadFail, LOAD_FAIL_TEXT, type LookupOutcome, placeStatusText, type PlaceSearchStatus, summarizeLookup } from '../lib/kakao-diag';
-import { boundsOf, needsGeocode, regionOf, sameSpot, shortRegion } from '../lib/map-cluster';
+import { boundsOf, needsGeocode, sameSpot, shortRegion } from '../lib/map-cluster';
 import { useBookFilenames, useBooks } from '../lib/queries';
 import { estimatedPlace, looksLikeAddress, needsPlaceLookup, pickPlaceWhy, placeQueries, regionFromAddress, spokenQueries } from '../lib/place-name';
 import { sortRecords } from '../lib/records';
@@ -124,7 +124,7 @@ export function MapColumn({ openId }: { openId: string | null }) {
           지도 <small>/ Location</small>
         </h2>
         <span className="col-meta">
-          {pad2(located.length)}/{pad2(all.length)} · {mode.kind === 'kakao' ? 'KAKAO MAP' : mode.kind === 'loading' ? 'LOADING…' : 'NO MAP'}
+          {pad2(located.length)}/{pad2(all.length)}
         </span>
         <button type="button" className={`col-tool${diagOpen ? ' on' : ''}`} onClick={() => setDiagOpen((v) => !v)} aria-expanded={diagOpen}>
           DIAG
@@ -194,7 +194,7 @@ export function MapColumn({ openId }: { openId: string | null }) {
               ? curPlace.source === 'exif'
                 ? `GPS ×${curPlace.count}`
                 : curPlace.source === 'name'
-                  ? `추정 "${curPlace.estimated?.place}"`
+                  ? ''
                   : '직접 입력'
               : curBook
                 ? (lookups[curBook.id]?.message ?? 'NO GPS')
@@ -212,7 +212,6 @@ export function MapColumn({ openId }: { openId: string | null }) {
           />
         )}
         {picking && <p className="geo-picking">■ 지도에서 찍기 — 지도를 누르면 {curBook?.callNumber ?? curBook?.title} 의 좌표가 됩니다</p>}
-        {curPlace && <p className="geo-now">{`${curPlace.center.lat.toFixed(6)}, ${curPlace.center.lng.toFixed(6)}`}{regionOf(curBook?.locationAddress) ? ` · ${regionOf(curBook?.locationAddress)}` : ''}</p>}
       </div>
     </section>
   );

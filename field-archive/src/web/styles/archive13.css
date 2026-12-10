@@ -70,13 +70,15 @@ body { font-family: var(--sans); }
   border-top: 1px solid var(--line); background: var(--canvas); font-size: 11px;
 }
 .status-bar .ai-wrap { min-width: 0; }
-.status-bar .engine-badge { display: flex; align-items: center; gap: 8px; max-width: 46vw; height: 24px; padding: 0 8px; border: 1px solid var(--line); background: #FFFFFF; font-size: 10.5px !important; letter-spacing: 0; }
+.status-bar .engine-badge { display: flex; align-items: center; gap: 8px; max-width: 38vw; height: 24px; padding: 0 8px; border: 1px solid var(--line); background: #FFFFFF; font-size: 10.5px !important; letter-spacing: 0; }
 .status-bar .engine-badge .engine-error { max-width: 22vw; font: 400 10.5px var(--sans) !important; }
 .status-bar .ai-wrap .popover { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
 .status-bar .analysis-status { min-width: 96px; }
 .sb-counts { color: var(--sub); font-size: 11px; white-space: nowrap; }
 .sb-spacer { flex: 1; }
 .sb-btn { height: 24px; padding: 0 10px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); font-size: 11px; cursor: pointer; }
+.sb-btn { white-space: nowrap; flex: 0 0 auto; }
+.sb-home { flex: 0 0 auto; font-weight: 700; letter-spacing: .08em; }
 .sb-btn:hover, .sb-btn.on { background: var(--ink); color: var(--canvas); }
 .status-bar .audio-controls button { height: 24px; border-color: var(--line-soft); background: var(--canvas); }
 .status-bar .audio-controls button.on { border-color: var(--line); }
@@ -127,7 +129,7 @@ body { font-family: var(--sans); }
 .folder-cover { position: relative; margin: 0; height: 104px; background: #FFFFFF; border: 1px solid var(--line); padding: 5px; }
 .folder-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .folder-cover .clip { position: absolute; z-index: 2; top: -16px; left: 14px; width: 12px; height: 34px; }
-.folder-abs { min-width: 0; padding: 8px 10px; background: #FFFFFF; border: 1px solid var(--line-soft); height: 104px; overflow: hidden; font: 400 12px/1.7 var(--sans); }
+.folder-abs { min-width: 0; padding: 8px 10px; background: #FFFFFF; color: #111111; border: 1px solid var(--line-soft); height: 104px; overflow: hidden; font: 400 12px/1.7 var(--sans); }
 .folder-abs p { margin: 0 0 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .folder-body > .basket-btn { position: absolute; right: 14px; bottom: -2px; }
 /* 겹쳐 있을 때는 머리(제목·도장)만 — 손을 올린 것과 맨 아래 것만 속이 보인다 */
