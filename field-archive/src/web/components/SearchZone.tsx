@@ -8,6 +8,8 @@ import { type CSSProperties, useMemo } from 'react';
 import { api, fileUrl, type PlateHit } from '../lib/api';
 import { useCatalog } from '../lib/catalog-store';
 import { useClassTone } from '../lib/class-color';
+import { matchFolder } from '../lib/folders';
+import { snippetsOf } from '../lib/snippet';
 import { useBooks } from '../lib/queries';
 import { go } from '../lib/router';
 import { useUi } from '../lib/store';
@@ -26,6 +28,7 @@ export function SearchZone() {
   if (!q) return null;
   const books = new Map((booksData?.books ?? []).map((b) => [b.id, b]));
   const hits = (res.data?.items ?? []).filter((h) => inClass(cls, books.get(h.photo.bookId)?.className ?? null));
+  const folders = (booksData?.books ?? []).filter((b) => inClass(cls, b.className) && matchFolder(b, q));
   const fresh = hits.filter((h) => !inTray.has(h.photo.id));
 
   const open = (h: PlateHit) => {
@@ -45,6 +48,29 @@ export function SearchZone() {
           ×
         </button>
       </header>
+      {folders.length > 0 && (
+        <ul className="sz-files" aria-label="찾은 서류철">
+          {folders.slice(0, 12).map((b) => {
+            const voice = b.dossier?.transcript ? snippetsOf(b.dossier.transcript, q, 1)[0] : undefined;
+            return (
+              <li key={b.id} style={{ '--fc': tone(b.className) } as CSSProperties}>
+                <button type="button" onClick={() => go({ name: 'book', id: b.id })}>
+                  <i className="sz-dot" aria-hidden="true" />
+                  <span className="sz-fcall">{b.callNumber ?? '540.미분류'}</span>
+                  <span className="sz-ftitle">{b.title}</span>
+                  {voice && (
+                    <span className="sz-voice">
+                      ● {voice.pre}
+                      <mark>{voice.hit}</mark>
+                      {voice.post}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {hits.length === 0 ? (
         <p className="sz-empty">{res.isFetching ? '…' : '없음'}</p>
       ) : (

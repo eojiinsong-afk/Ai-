@@ -1,0 +1,47 @@
+/* 18단계 랜딩: 한 화면 · 스크롤 없음 · 서류철 + 면필름 */
+.lp { position: fixed; inset: 0; background: #FAFAF8; overflow: hidden; display: grid; place-items: center; }
+.lp-stage { --fw: min(640px, 84vw, calc((100vh - 120px) * 1.38)); position: relative; width: var(--fw); aspect-ratio: 1.38; }
+.lp * { border-radius: 0 !important; box-sizing: border-box; }
+
+/* 면필름 (서류철 뒤) */
+.lp-film { position: absolute; inset: 7% -4.5% -6% 8%; z-index: 1; background: #121211; padding: 3.2% 2.4% 3.6% 2.4%; display: flex; flex-direction: column; gap: 1.4%;
+  transform: translate(10px, 8px) rotate(2deg); transform-origin: 30% 30%; transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); box-shadow: 0 6px 18px rgba(20, 20, 18, .28); }
+.lp-stage:hover .lp-film, .lp-stage.over .lp-film, .lp-stage:focus-within .lp-film { transform: translate(26px, 14px) rotate(3.5deg); }
+.lp-stage.opening .lp-film { transform: translate(44px, 22px) rotate(5deg); }
+.lp-film-edge { font: 500 7px/1 'IBM Plex Mono', monospace; letter-spacing: .14em; color: #d9a53a; opacity: .85; white-space: nowrap; overflow: hidden; }
+.lp-film-grid { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 2.2%; }
+.lp-frame { position: relative; background: #2a2a28; overflow: hidden; border: 1px solid #0a0a09; }
+.lp-frame i { position: absolute; left: 4px; bottom: 3px; font: 600 8px/1 'IBM Plex Mono', monospace; font-style: normal; color: #d9a53a; letter-spacing: .06em; }
+.fr0 { background: repeating-linear-gradient(90deg, #3b3b38 0 7px, #232321 7px 14px); }
+.fr1 { background: linear-gradient(135deg, #4a4a46 0 50%, #222220 50% 100%); }
+.fr2 { background: repeating-linear-gradient(0deg, #444441 0 6px, #262624 6px 12px); }
+.fr3 { background: radial-gradient(circle at 50% 100%, #55554f 0 38%, #2a2a28 39% 100%); }
+.fr4 { background: linear-gradient(90deg, #262624 0 30%, #4d4d48 30% 34%, #262624 34% 66%, #4d4d48 66% 70%, #262624 70%); }
+.fr5 { background: linear-gradient(160deg, #50504b, #1f1f1d 70%); }
+
+/* 서류철 표지 */
+.lp-cover { position: absolute; inset: 0; z-index: 2; background: #D8D8D5; border: 1px solid #b9b9b5; cursor: pointer; outline: none;
+  transform-origin: 0 50%; transform: perspective(1400px) rotateY(0) translateY(0);
+  box-shadow: 0 2px 6px rgba(20, 20, 18, .14), 0 10px 22px rgba(20, 20, 18, .1);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lp-stage:hover .lp-cover, .lp-stage.over .lp-cover, .lp-cover:focus-visible { transform: perspective(1400px) rotateY(-2.5deg) translateY(-2px); box-shadow: 0 4px 10px rgba(20, 20, 18, .2), 0 22px 40px rgba(20, 20, 18, .22); }
+.lp-stage.opening .lp-cover { transform: perspective(1400px) rotateY(-26deg) translateY(-4px); transition-duration: 320ms; box-shadow: 0 6px 14px rgba(20, 20, 18, .22), 0 30px 50px rgba(20, 20, 18, .26); }
+
+/* 계단식 색인 탭 (비어 있음 → 올라오면 도장) */
+.lp-tab { position: absolute; left: 9%; top: -26px; width: 30%; height: 26px; background: #D8D8D5; border: 1px solid #b9b9b5; border-bottom: 0;
+  clip-path: polygon(0 100%, 0 46%, 34% 46%, 34% 0, 100% 0, 100% 100%); transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1); display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 10px 4px 0; }
+.lp-stage:hover .lp-tab, .lp-stage.over .lp-tab, .lp-cover:focus-visible .lp-tab { transform: translateY(-4px); }
+.lp-stamp { font: 600 10px/1 'IBM Plex Mono', monospace; letter-spacing: .14em; color: #C8372D; border: 1.2px solid #C8372D; padding: 2px 5px; opacity: 0; transform: rotate(-2deg); transition: opacity 260ms ease 80ms; }
+.lp-stage:hover .lp-stamp, .lp-stage.over .lp-stamp, .lp-cover:focus-visible .lp-stamp { opacity: .9; }
+
+/* 바인더 펀치 구멍 */
+.lp-holes { position: absolute; left: 3.2%; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: space-around; padding: 9% 0; }
+.lp-holes i { width: 16px; height: 16px; background: #FAFAF8; border: 1px solid #aeaeaa; border-radius: 50% !important; box-shadow: inset 0 1px 2px rgba(20, 20, 18, .25); }
+
+/* ARCHIVIST 오려 붙이기: 폴더 너비의 45% */
+.lp-word { position: absolute; left: 50%; top: 22%; margin: 0 0 0 calc(var(--fw) * -0.215); width: calc(var(--fw) * .45); display: flex; justify-content: space-between; align-items: center; }
+.lp-word span { flex: 0 0 auto; display: grid; place-items: center; width: calc(var(--fw) * .45 / 9 - 2px); height: calc(var(--fw) * .45 / 9 * 1.32); font-size: calc(var(--fw) * .45 / 9 * 1.02); line-height: 1; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset, 1px 2px 3px rgba(20, 20, 18, .3); }
+
+.lp-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.lp-link { position: fixed; right: 18px; bottom: 14px; font: 400 11px/1 'IBM Plex Mono', monospace; letter-spacing: .04em; color: #76766f; text-decoration: none; }
+.lp-link:hover, .lp-link:focus-visible { color: #1C1C1B; text-decoration: underline; }

@@ -8,7 +8,7 @@ import { Marked, useMarkContext } from '../components/Marked';
 import { api, type BookSummary, fileUrl, type Photo } from '../lib/api';
 import { inClass, useCatalog } from '../lib/catalog-store';
 import { useClassTone } from '../lib/class-color';
-import { fanOffset, tabStep } from '../lib/folders';
+import { fanOffset, PRINT_TONE, tabStep, toneVars, VOICE_TONE } from '../lib/folders';
 import { useAllTracks, useBooks, useRecordNumbers } from '../lib/queries';
 import { sortRecords } from '../lib/records';
 import { go } from '../lib/router';
@@ -44,6 +44,7 @@ export function FolderColumn({ openId }: { openId: string | null }) {
         <h2>
           모음 <small>/ Archive Collection</small>
         </h2>
+        <ColSearch />
         <span className="col-meta">
           {String(books.length).padStart(2, '0')} FILES
         </span>
@@ -89,7 +90,7 @@ function TabRail({ books, openId }: { books: BookSummary[]; openId: string }) {
   return (
     <nav className="tab-rail" aria-label="서류철 탭">
       {books.map((b) => (
-        <a key={b.id} href={`#/books/${encodeURIComponent(b.id)}`} className={`rail-tab${b.id === openId ? ' on' : ''}`} style={{ '--fc': tone(b.className) } as CSSProperties} title={b.title}>
+        <a key={b.id} href={`#/books/${encodeURIComponent(b.id)}`} className={`rail-tab${b.id === openId ? ' on' : ''}`} style={toneVars(tone(b.className)) as CSSProperties} title={b.title}>
           {callOf(b)}
         </a>
       ))}
@@ -126,7 +127,7 @@ function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: Bo
     go({ name: 'book', id: book.id });
   };
   const style = {
-    '--fc': tone(book.className),
+    ...toneVars(tone(book.className)),
     '--tab-x': `${tabStep(index)}%`,
     transform: `translateY(${offset}px)`,
     zIndex: index + 1,
@@ -156,6 +157,10 @@ function FolderCard({ book, index, photos, offset, lifted, onHover }: { book: Bo
       <i className="side-tab" aria-hidden="true" />
       <div className="folder-head">
         <span className="fh-title">{book.title}</span>
+        <span className="fh-tags">
+          {book.audioKey && <i className="fh-tag voice" style={{ background: VOICE_TONE }}>● 음성</i>}
+          {inTray > 0 && <i className="fh-tag print" style={{ background: PRINT_TONE }}>출력 {inTray}</i>}
+        </span>
         <span className="fh-stamp">
           {book.visitYm ?? '----.--'} · PL.{String(book.photoCount).padStart(2, '0')}
           {running ? ' · ANALYZING' : book.dossierStatus === 'failed' ? ' · FAILED' : ''}
@@ -261,7 +266,7 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
   const abs = b.dossier?.abstract.filter(Boolean) ?? [];
 
   return (
-    <article className="folder folder-open" style={{ '--fc': tone(b.className), '--tab-x': '0%' } as CSSProperties} aria-label={`${callOf(b)} 열람`}>
+    <article className="folder folder-open" style={{ ...toneVars(tone(b.className)), '--tab-x': '0%' } as CSSProperties} aria-label={`${callOf(b)} 열람`}>
       <div className="folder-tab">
         {classOf(b) && <span>{classOf(b)}</span>}
         <b>{callOf(b)}</b>
@@ -334,5 +339,20 @@ function OpenFolder({ id, summary }: { id: string; summary: BookSummary | null }
         </>
       )}
     </article>
+  );
+}
+
+/** 2열 머리 검색 칸 — 왼쪽 검색 포스트잇과 같은 검색어 (청구기호 · 제목 · 키워드 · 초록 · 현장 음성 받아쓰기) */
+function ColSearch() {
+  const q = useUi((s) => s.q);
+  return (
+    <input
+      className="col-search"
+      type="search"
+      value={q}
+      onChange={(e) => useUi.getState().setQ(e.target.value)}
+      placeholder="검색 — 청구기호 · 제목 · 키워드 · 음성"
+      aria-label="모음 검색"
+    />
   );
 }

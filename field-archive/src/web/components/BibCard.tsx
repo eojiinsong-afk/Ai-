@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Book, fileUrl, ledgerUrl } from '../lib/api';
 import { GeoInput } from './GeoInput';
+import type { AnnotateContext } from '../lib/annotate';
+import { snippetsOf } from '../lib/snippet';
 import { Marked, useMarkContext } from './Marked';
 import { type Recording, Recorder } from './Recorder';
 import { useCatalog } from '../lib/catalog-store';
@@ -107,6 +109,7 @@ export function BibCard({ book }: { book: Book }) {
           <li className="empty">3줄 초록 — 통합 분석 전</li>
         )}
       </ol>
+      <VoiceBlock book={book} transcript={d?.transcript ?? ''} ctx={ctx} />
       <dl className="bib-rows">
         {rows.map(([k, v]) => (
           <div key={k}>
@@ -119,14 +122,6 @@ export function BibCard({ book }: { book: Book }) {
           <dd className={d?.details.length ? 'bib-details' : 'empty'}>{d?.details.length ? d.details.map((t) => <i key={t}>{t}</i>) : '미기재'}</dd>
         </div>
       </dl>
-      {d?.transcript && (
-        <details className="bib-transcript">
-          <summary>음성 원문 / TRANSCRIPT</summary>
-          <p>
-            <Marked text={d.transcript} ctx={ctx} />
-          </p>
-        </details>
-      )}
       <div className="bib-memo">
         <span>현장 메모 / FIELD NOTES</span>
         {editMemo || !memo.trim() ? (
@@ -228,5 +223,52 @@ function ClassPicker({ book }: { book: Book }) {
         ×
       </button>
     </form>
+  );
+}
+
+/** 18단계: 초록 바로 아래 — [▶ 현장 음성 재생] + 받아쓴 글(YAMP 표시). 검색어가 있으면 맞은 대목을 먼저 보여 준다 */
+function VoiceBlock({ book, transcript, ctx }: { book: Book; transcript: string; ctx: AnnotateContext }) {
+  const q = useUi((s) => s.q).trim();
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  if (!book.audioKey && !transcript) return null;
+  const hits = q && transcript ? snippetsOf(transcript, q, 3) : [];
+  return (
+    <div className="bib-voice">
+      {book.audioKey && (
+        <>
+          <button
+            type="button"
+            className="voice-play"
+            onClick={() => {
+              const a = audio.current;
+              if (!a) return;
+              if (a.paused) void a.play();
+              else a.pause();
+            }}
+            aria-pressed={playing}
+          >
+            {playing ? '■ 재생 중지' : '▶ 현장 음성 재생'}
+          </button>
+          <audio ref={audio} preload="none" src={fileUrl(book.audioKey)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+        </>
+      )}
+      {hits.length > 0 && (
+        <ul className="voice-hits" aria-label="검색어가 나온 대목">
+          {hits.map((h, i) => (
+            <li key={i}>
+              {h.pre}
+              <mark>{h.hit}</mark>
+              {h.post}
+            </li>
+          ))}
+        </ul>
+      )}
+      {transcript && (
+        <p className="voice-text">
+          <Marked text={transcript} ctx={ctx} />
+        </p>
+      )}
+    </div>
   );
 }

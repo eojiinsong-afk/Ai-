@@ -12,6 +12,7 @@ import { type PhotoMetadata, readPhotoMetadata } from './exif';
 import { GPS_NOTE_TEXT } from './gps-note';
 import { fingerprint as makeFingerprint } from './fingerprint';
 import { type RenderedImage, renderOutputs } from './normalize';
+import { detectTilt, straightenImage } from './straighten';
 
 export interface PhotoWarning {
   code: 'no_captured_at' | 'no_gps' | 'heic_fallback';
@@ -39,6 +40,10 @@ export interface ProcessedPhoto {
   height: number;
   image: Buffer;
   thumbnail: RenderedImage;
+  /** 18단계: 돌리기 전(바로 세운) 저장본 — 자동 보정을 했을 때만. 원본 복원·각도 미세조정에 쓴다 */
+  original?: Buffer;
+  /** 적용한 보정 각도 (시계 방향 +) */
+  straightenDeg: number;
   metadata: StoredMetadata;
   warnings: PhotoWarning[];
   dominantColors: DominantColor[];
@@ -122,7 +127,22 @@ export async function processPhoto(bytes: Buffer, filename: string, opts: Proces
   const decodeMs = performance.now() - tDecode;
 
   const tRender = performance.now();
-  const { stored, thumbnail } = await renderOutputs(upright, opts);
+  const rendered = await renderOutputs(upright, opts);
+  let { stored, thumbnail } = rendered;
+  let original: Buffer | undefined;
+  let straightenDeg = 0;
+  try {
+    const tilt = await detectTilt(stored.data);
+    if (tilt.deg !== 0) {
+      const fixed = await straightenImage(stored.data, tilt.deg, opts);
+      original = stored.data;
+      straightenDeg = tilt.deg;
+      stored = fixed.stored;
+      thumbnail = fixed.thumbnail;
+    }
+  } catch {
+    /* 보정이 안 되면 그대로 저장 */
+  }
   const renderMs = performance.now() - tRender;
 
   const tColors = performance.now();
@@ -144,6 +164,8 @@ export async function processPhoto(bytes: Buffer, filename: string, opts: Proces
     height: stored.height,
     image: stored.data,
     thumbnail,
+    ...(original ? { original } : {}),
+    straightenDeg,
     metadata: { ...meta, sourceKind: detection.kind, originalWidth, originalHeight, decoder },
     warnings,
     dominantColors,

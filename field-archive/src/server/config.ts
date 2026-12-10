@@ -87,6 +87,8 @@ const envSchema = z.object({
   AI_NUM_PREDICT_TEXT: int(1536, 64, 32768),
   AI_REPETITION_GUARD: bool(true),
 
+  /** 18단계: 사진을 동시에 몇 장씩 AI 에 보낼지 */
+  ANALYZE_CONCURRENCY: int(4, 1, 8),
   ANALYZE_MAX_PX: int(1024, 256, 4096),
   ANALYZE_MAX_PX_TEXT: int(1280, 256, 4096),
   STORE_MAX_PX: int(2560, 512, 8192),
@@ -137,6 +139,8 @@ export interface AppConfig {
     heicDecoder: 'auto' | 'sips' | 'libheif';
   };
   pairingWindowSec: number;
+  /** 동시에 분석할 사진 수 */
+  analyzeConcurrency: number;
   /** 분석 엔진 Gemini (키가 비어 있으면 [키 설정] 할 때까지 분석이 멈춰 기다린다) */
   gemini: { apiKey: string; model: string; baseUrl: string; maxPx: number };
   kakao: { jsKey: string; restKey: string };
@@ -181,6 +185,7 @@ export function parseConfig(env: Record<string, string | undefined>, projectRoot
       heicDecoder: e.HEIC_DECODER,
     },
     pairingWindowSec: e.PAIRING_WINDOW_SEC,
+    analyzeConcurrency: e.ANALYZE_CONCURRENCY,
     gemini: { apiKey: e.GEMINI_API_KEY.trim(), model: e.GEMINI_MODEL.trim() || DEFAULT_GEMINI_MODEL, baseUrl: e.GEMINI_BASE_URL.replace(/\/+$/, ''), maxPx: e.GEMINI_MAX_PX },
     kakao: { jsKey: e.VITE_KAKAO_JS_KEY || e.KAKAO_JS_KEY, restKey: e.KAKAO_REST_KEY },
     pdfAuthor: e.PDF_AUTHOR,

@@ -1,5 +1,5 @@
 /**
- * 분석 대기열 — 저장된 사진을 한 장씩 차례로 AI 로 분석한다.
+ * 분석 대기열 — 저장된 사진을 AI 로 분석한다 (18단계: 동시에 여러 장 — concurrency, 기본 1 · 서버는 4).
  *
  *  1. 가장 먼저 올린 '대기' 사진을 꺼내 '분석 중'으로 표시
  *  2. 저장본 사진 + 책의 분야(건축/전시)로 분석
@@ -56,6 +56,8 @@ export interface QueueDeps {
   pairingWindowSec: number;
   /** 멈춘 동안 AI 연결을 다시 확인하는 간격 (기본 10초) */
   recheckMs?: number;
+  /** 동시에 분석할 사진 수 (기본 1) */
+  concurrency?: number;
 }
 
 /** 이 오류들은 사진 탓이 아니라 설정 문제 → 실패로 기록하지 않고 멈춘다 */
@@ -94,12 +96,16 @@ export class AnalysisQueue {
   private listeners = new Set<(e: QueueEvent) => void>();
   private wakeup = new Wakeup();
   private loop: Promise<void> | null = null;
-  private current: { id: string; abort: AbortController } | null = null;
+  /** 지금 분석 중인 사진들 */
+  private active = new Map<string, AbortController>();
+  private tasks = new Set<Promise<void>>();
+  private readonly size: number;
   private pauseReason: string | null = null;
   private readonly recheckMs: number;
 
   constructor(private readonly deps: QueueDeps) {
     this.recheckMs = deps.recheckMs ?? 10_000;
+    this.size = Math.max(1, Math.min(8, Math.floor(deps.concurrency ?? 1)));
   }
 
   get state(): QueueState {
@@ -113,7 +119,7 @@ export class AnalysisQueue {
 
   /** 지금 분석 중인 사진 */
   get currentPhotoId(): string | null {
-    return this.current?.id ?? null;
+    return this.active.keys().next().value ?? null;
   }
 
   /** 진행 소식 받기. 돌려주는 함수를 부르면 그만 받는다 */
@@ -153,7 +159,7 @@ export class AnalysisQueue {
   async stop(): Promise<void> {
     if (!this.loop) return;
     this._state = 'stopped';
-    this.current?.abort.abort();
+    for (const a of this.active.values()) a.abort();
     this.wakeup.wake();
     await this.loop;
   }
@@ -190,19 +196,32 @@ export class AnalysisQueue {
         continue;
       }
 
-      const id = listPendingPhotoIds(db, 1)[0];
-      if (!id) {
-        if (this._state !== 'idle') {
-          this._state = 'idle';
-          this.emit({ type: 'idle' });
+      const free = this.size - this.active.size;
+      const ids = free > 0 ? listPendingPhotoIds(db, free) : [];
+      if (ids.length) {
+        this._state = 'running';
+        // processOne 은 첫 await 전에 '분석 중'으로 표시하므로 같은 사진을 두 번 집지 않는다
+        for (const id of ids) {
+          const t: Promise<void> = this.processOne(id).finally(() => {
+            this.tasks.delete(t);
+            this.wakeup.wake();
+          });
+          this.tasks.add(t);
         }
-        await this.wakeup.wait();
-        if (!this.stopped()) this._state = 'running';
         continue;
       }
-      this._state = 'running';
-      await this.processOne(id);
+      if (this.tasks.size > 0) {
+        await this.wakeup.wait(); // 한 장이 끝나면 깨어나 다음 장을 채운다
+        continue;
+      }
+      if (this._state !== 'idle') {
+        this._state = 'idle';
+        this.emit({ type: 'idle' });
+      }
+      await this.wakeup.wait();
+      if (!this.stopped()) this._state = 'running';
     }
+    await Promise.allSettled([...this.tasks]);
   }
 
   private async processOne(id: string): Promise<void> {
@@ -215,7 +234,7 @@ export class AnalysisQueue {
     this.emit({ type: 'started', photoId: id, bookId: photo.bookId, filename: photo.filename, remaining });
 
     const abort = new AbortController();
-    this.current = { id, abort };
+    this.active.set(id, abort);
     const started = Date.now();
     try {
       let image: Buffer;
@@ -254,7 +273,7 @@ export class AnalysisQueue {
       markAnalysisFailed(db, id, e.stored);
       this.emit({ type: 'failed', photoId: id, bookId: photo.bookId, filename: photo.filename, error: e.stored, code: e.code, hint: e.hint });
     } finally {
-      this.current = null;
+      this.active.delete(id);
     }
   }
 

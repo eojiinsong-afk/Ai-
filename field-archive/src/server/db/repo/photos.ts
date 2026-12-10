@@ -18,6 +18,12 @@ export interface Photo {
   /** data 폴더 기준 저장본 경로 */
   objectKey: string;
   thumbKey: string;
+  /** 18단계: 자동 보정 전 사진 (없으면 보정한 적 없음) */
+  originalKey: string | null;
+  /** 지금 적용 중인 수직·수평 보정 각도 (시계 방향 +) */
+  straightenDeg: number;
+  /** 자동으로 찾아낸 각도 ([자동] 으로 되돌릴 때) */
+  autoDeg: number;
   mime: string;
   fingerprint: string;
   width: number;
@@ -94,6 +100,9 @@ export function toPhoto(r: Row): Photo {
     filename: r.filename as string,
     objectKey: r.object_key as string,
     thumbKey: thumbKeyOf(r.id as string),
+    originalKey: (r.original_key as string | null) ?? null,
+    straightenDeg: Number(r.straighten_deg ?? 0),
+    autoDeg: Number(r.auto_deg ?? 0),
     mime: r.mime as string,
     fingerprint: r.fingerprint as string,
     width: Number(r.width),
@@ -177,23 +186,26 @@ export function insertPhoto(
   const thumbKey = thumbKeyOf(id);
   const imageFile = path.join(dataDir, objectKey);
   const thumbFile = path.join(dataDir, thumbKey);
+  const originalKey = processed.original ? `images/${bookId}/${id}.orig.webp` : null;
   const cleanup = () => {
     fs.rmSync(imageFile, { force: true });
     fs.rmSync(thumbFile, { force: true });
+    if (originalKey) fs.rmSync(path.join(dataDir, originalKey), { force: true });
   };
 
   try {
     writeFileAtomic(imageFile, processed.image);
     writeFileAtomic(thumbFile, processed.thumbnail.data);
+    if (originalKey && processed.original) writeFileAtomic(path.join(dataDir, originalKey), processed.original);
     hooks.beforeInsert?.();
     const t = nowIso();
     db.prepare(
       `INSERT INTO archive_photos (
          id, book_id, filename, object_key, mime, fingerprint, width, height, original_bytes, output_bytes,
-         captured_at, metadata_json, warnings_json, dominant_colors_json, analysis_status, created_at, updated_at)
+         captured_at, metadata_json, warnings_json, dominant_colors_json, straighten_deg, auto_deg, original_key, analysis_status, created_at, updated_at)
        VALUES (
          :id, :bookId, :filename, :objectKey, :mime, :fingerprint, :width, :height, :originalBytes, :outputBytes,
-         :capturedAt, :metadata, :warnings, :colors, 'pending', :t, :t)`,
+         :capturedAt, :metadata, :warnings, :colors, :deg, :deg, :originalKey, 'pending', :t, :t)`,
     ).run({
       id,
       bookId,
@@ -209,6 +221,8 @@ export function insertPhoto(
       metadata: JSON.stringify(processed.metadata),
       warnings: JSON.stringify(processed.warnings),
       colors: JSON.stringify(processed.dominantColors),
+      deg: processed.straightenDeg,
+      originalKey,
       t,
     });
   } catch (err) {
@@ -478,4 +492,5 @@ export function deletePhoto(db: Db, dataDir: string, id: string): void {
   db.prepare('DELETE FROM archive_photos WHERE id = ?').run(id);
   fs.rmSync(path.join(dataDir, p.objectKey), { force: true });
   fs.rmSync(path.join(dataDir, p.thumbKey), { force: true });
+  if (p.originalKey) fs.rmSync(path.join(dataDir, p.originalKey), { force: true });
 }

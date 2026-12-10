@@ -158,6 +158,8 @@ export const api = {
   removeAudio: (id: string) => call<{ book: Book }>('DELETE', `/api/books/${id}/audio`),
   startDossier: (id: string) => call<{ started: boolean }>('POST', `/api/books/${id}/dossier`, {}),
   /** 17단계: 분류 직접 고르기 · 새 분류 만들기 (고른 분류는 다시 분석해도 그대로) */
+  /** 18단계: 수직·수평 보정 — deg 직접 / auto 자동으로 찾은 각도 / restore 원본 */
+  straighten: (id: string, body: { deg?: number; auto?: boolean; restore?: boolean }) => call<{ photo: Photo }>('PUT', `/api/photos/${id}/straighten`, body),
   setClass: (id: string, name: string) => call<{ book: Book; newClass: string | null }>('PUT', `/api/books/${id}/class`, { name }),
   editPlate: (id: string, patch: { caption?: string; details?: string[] }) => call<{ photo: Photo }>('PATCH', `/api/photos/${id}/plate`, patch),
   /** 맥북 마이크 녹음 붙이기 (문헌철당 하나, 다시 녹음하면 바뀐다). mime: audio/mp4(Safari) · audio/webm(Chrome) */
@@ -209,7 +211,8 @@ export const api = {
   },
 };
 
-export const fileUrl = (key: string) => `/files/${key}`;
+/** v 를 주면 그 버전의 파일만 새로 받는다 (사진을 다시 세웠을 때) */
+export const fileUrl = (key: string, v?: string) => `/files/${key}${v ? `?v=${encodeURIComponent(v)}` : ''}`;
 
 export interface CatalogClass {
   name: string;

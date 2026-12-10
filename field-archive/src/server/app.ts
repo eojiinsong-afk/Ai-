@@ -80,8 +80,9 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
       prefix: `/files/${sub}/`,
       decorateReply: false,
       dotfiles: 'deny',
-      maxAge: '7d',
-      immutable: true,
+      // 18단계: 사진을 다시 세울 수 있으므로 늘 확인(304)하게 한다 — 같은 컴퓨터라 빠르다
+      maxAge: 0,
+      immutable: false,
     });
   }
 

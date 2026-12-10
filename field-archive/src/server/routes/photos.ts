@@ -1,4 +1,6 @@
 /** 사진 창구: 보기·글 고치기·태그 1클릭·캡션 짝·다시 분석·지우기 */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { getBook } from '../db/repo/books';
 import {
@@ -12,6 +14,7 @@ import {
   setManualPairing,
   updatePhotoText,
 } from '../db/repo/photos';
+import { MAX_TILT, straightenImage } from '../images/straighten';
 import { captionSummary, repairAfterPhotoChange, repairBook } from '../pairing/apply';
 import { reanalyzePhoto } from '../queue/retry';
 import { type AppContext, notFound, UserError } from './context';
@@ -79,6 +82,39 @@ export function photoRoutes(app: FastifyInstance, ctx: AppContext) {
     clearManualPairing(db, p.id);
     repairBook(db, p.bookId, config.pairingWindowSec);
     return changed(p);
+  });
+
+  /**
+   * 18단계: 수직·수평 각도 미세조정 — { deg } 직접 / { auto: true } 자동으로 찾은 각도 / { restore: true } 원본(돌리기 전)으로.
+   * 돌리기 전 사진은 .orig.webp 로 남겨 두고, 언제든 거기서 다시 계산한다.
+   */
+  app.put<{ Params: { id: string }; Body: { deg?: unknown; auto?: boolean; restore?: boolean } }>('/api/photos/:id/straighten', async (req) => {
+    const p = must(req.params.id);
+    const b = req.body ?? {};
+    let deg = b.restore ? 0 : b.auto ? p.autoDeg : Number(b.deg);
+    if (!Number.isFinite(deg)) throw new UserError('각도는 숫자로 보내 주세요');
+    deg = Math.round(Math.max(-MAX_TILT, Math.min(MAX_TILT, deg)) * 10) / 10;
+    if (deg === p.straightenDeg) return { photo: p };
+    const root = config.dataDir;
+    let originalKey = p.originalKey;
+    if (!originalKey) {
+      if (deg === 0) return { photo: p };
+      originalKey = `images/${p.bookId}/${p.id}.orig.webp`;
+      fs.copyFileSync(path.join(root, p.objectKey), path.join(root, originalKey));
+    }
+    const fixed = await straightenImage(fs.readFileSync(path.join(root, originalKey)), deg, config.image);
+    fs.writeFileSync(path.join(root, p.objectKey), fixed.stored.data);
+    fs.writeFileSync(path.join(root, p.thumbKey), fixed.thumbnail.data);
+    db.prepare('UPDATE archive_photos SET width = ?, height = ?, output_bytes = ?, straighten_deg = ?, original_key = ?, updated_at = ? WHERE id = ?').run(
+      fixed.stored.width,
+      fixed.stored.height,
+      fixed.stored.data.length,
+      deg,
+      originalKey,
+      new Date().toISOString(),
+      p.id,
+    );
+    return changed(must(p.id));
   });
 
   app.post<{ Params: { id: string } }>('/api/photos/:id/reanalyze', async (req) => {

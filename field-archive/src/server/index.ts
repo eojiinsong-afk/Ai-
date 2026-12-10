@@ -35,6 +35,7 @@ async function main() {
     provider,
     analyzeOptions: { ...analyzeOptionsFrom(config), extraSystem: () => trainingSystemText(db, 'photo') },
     pairingWindowSec: config.pairingWindowSec,
+    concurrency: config.analyzeConcurrency,
   });
 
   const app = await buildApp({ config, db, vocabStore, provider, queue, bus });
